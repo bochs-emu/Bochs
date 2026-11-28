@@ -5793,10 +5793,10 @@ public: // for now...
 #if BX_SUPPORT_SVM
   BX_SMF void nested_page_fault(Bit64u fault, bx_phy_address guest_paddr, unsigned rw, unsigned is_page_walk, bool supervisor = false);
   // memory type is passed by pointer, in: guest PAT memory type, out: effective memory type (NULL if not required)
-  BX_SMF bx_phy_address nested_walk_long_mode(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor_shadow_stack);
-  BX_SMF bx_phy_address nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor_shadow_stack);
-  BX_SMF bx_phy_address nested_walk_legacy(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype);
-  BX_SMF bx_phy_address nested_walk(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype = NULL, bool supervisor_shadow_stack = false);
+  BX_SMF bx_phy_address nested_walk_long_mode(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor);
+  BX_SMF bx_phy_address nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor);
+  BX_SMF bx_phy_address nested_walk_legacy(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor);
+  BX_SMF bx_phy_address nested_walk(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype = NULL, bool supervisor = false);
 #endif
 #if BX_SUPPORT_MEMTYPE
   BX_SMF BxMemtype memtype_by_mtrr(bx_phy_address paddr) BX_CPP_AttrRegparmN(1);

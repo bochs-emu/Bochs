@@ -8,13 +8,14 @@ Changes after Bochs 3.1 release:
   ! Implemented AI Compute Extensions (ACE) emulation according AI Compute Extensions (ACE) Specification rev1.16.2 from x86 Ecosystem Advisory Group
   ! Implemented support for Intel MPX ISA extension
   ! Implemented support for APX (Advanced Performance Extensions) new instructions, still not enabled in any CPU model
-  ! Implemented SVM Decode Assist, TSC Ratio, Virtual GIF and VMSAVE/VMLOAD virtualization and Supervisor Shadow Stack restrictions (SSSCheck) features + CET state management under SVM
-  ! Implemented SVM SPEC_CTRL virtualization and AMD speculation control (spec_ctrl_amd), enabled in Zen3 model
+  ! Implemented SVM Decode Assist, TSC Ratio, Virtual GIF and VMSAVE/VMLOAD virtualization and Supervisor Shadow Stack restrictions (SSSCheck) features
+  ! Implemented SVM AVIC (Advanced Virtual Interrupt Controller) in xAVIC mode, enabled in Ryzen and later models
+  ! Implemented SVM Guest Mode Execute Trap (GMET) feature, enabled in Zen3 and later models
+  ! Implemented SVM SPEC_CTRL virtualization and AMD speculation control (spec_ctrl_amd), enabled in Zen3 and later models
     - CPU feature 'sca_mitigations' renamed to 'spec_ctrl' (Intel speculation control), new 'spec_ctrl_amd' feature for AMD speculation control
   ! Implemented MSR_CORE_THREAD_COUNT (0x35) for Intel Nehalem and later cpu models, reports the configured number of cores and threads
   ! Implemented RDPRU instruction (AMD) and enabled in Zen3 model
   ! Implemented AMD AVX512_BMM (Bit Matrix Multiply and Bit Reversal) instructions VBMACOR16X16X16, VBMACXOR16X16X16 and VBITREV, not yet enabled in any CPU model
-  ! Implemented SVM AVIC (Advanced Virtual Interrupt Controller) in xAVIC mode, enabled in Ryzen, Zen3 and Zen4 models
   ! Configurable Maximum Physical Address Width (MAXPHYADDR) through new 'maxphyaddr' parameter of the 'cpu' bochsrc option (supported maxphyaddr between 36 to 52 bit, default 40)
   ! Improved implementation of x87 transendential instructions (F2XM1/FYL2X/FYL2XP1/FPATAN/FSIN/FCOS/FSINCOS/FPTAN) to match HW
   - Bugfixes for CPU emulation correctness (critical bugfixes for emulation of 3DNow!, xAPIC, AVX_NE_CONVERT, AVX512/AVX512_FP16/AVX512_BF16, AMX, VMX, SVM, XOP, TBM, CET, FRED, MWAIT, XSAVE)

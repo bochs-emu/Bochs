@@ -18,6 +18,7 @@ Changes after Bochs 3.1:
 ! Implemented SVM Virtual GIF (VGIF) feature, enabled in Ryzen model
 ! Implemented SVM VMSAVE and VMLOAD virtualization feature, enabled in Ryzen model
 ! Implemented SVM Supervisor Shadow Stack restrictions (SSSCheck) feature, enabled in Zen3 model
+! Implemented SVM Guest Mode Execute Trap (GMET) feature, enabled in Zen3 and Zen4 models
 ! Implemented SVM SPEC_CTRL virtualization and AMD speculation control (spec_ctrl_amd), enabled in Zen3 model
 ! Implemented SVM Decode Assist feature and enabled in all CPUID models featuring SVM
 ! Implemented MSR_CORE_THREAD_COUNT (0x35) for Intel Nehalem and later cpu models, reports the configured number of cores and threads

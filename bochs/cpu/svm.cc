@@ -538,6 +538,9 @@ bool BX_CPU_C::SvmEnterLoadCheckControls(SVM_CONTROLS *ctrls)
      }
   }
 
+  // GMET is ignored if not supported or nested paging is disabled
+  ctrls->gmet = ctrls->nested_paging && BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_GMET) && (nested_ctrls & SVM_NESTED_CTRL_GMET_ENABLE) != 0;
+
 #if BX_SUPPORT_CET
   ctrls->sss_check = false;
   if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_SSS_CHECK) && (nested_ctrls & SVM_NESTED_CTRL_SSS_CHECK_ENABLE) != 0) {
@@ -1768,6 +1771,7 @@ void BX_CPU_C::register_svm_state(bx_param_c *parent)
   BXRS_PARAM_BOOL(vmcb_ctrls, nested_paging, BX_CPU_THIS_PTR vmcb->ctrls.nested_paging);
   BXRS_PARAM_BOOL(vmcb_ctrls, virt_vmload_vmsave, BX_CPU_THIS_PTR vmcb->ctrls.virt_vmload_vmsave);
   BXRS_HEX_PARAM_FIELD(vmcb_ctrls, ncr3, BX_CPU_THIS_PTR vmcb->ctrls.ncr3);
+  BXRS_PARAM_BOOL(vmcb_ctrls, gmet, BX_CPU_THIS_PTR vmcb->ctrls.gmet);
 #if BX_SUPPORT_CET
   BXRS_PARAM_BOOL(vmcb_ctrls, sss_check, BX_CPU_THIS_PTR vmcb->ctrls.sss_check);
 #endif

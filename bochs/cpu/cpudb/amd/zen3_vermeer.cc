@@ -292,7 +292,7 @@ Bit32u zen3_vermeer_t::get_svm_extensions_bitmask(void) const
   //   [14:14] Reserved
   // * [15:15] Nested Virtualization
   // * [16:16] Virtualize the Global Interrupt Flag
-  // ! [17:17] GMET: Guest Mode Execution Trap
+  // * [17:17] GMET: Guest Mode Execution Trap
   //   [18:18] x2AVIC
   // ! [19:19] SSSCheck: SVM supervisor shadow stack restrictions
   // ! [20:20] SPEC_CTRL virtualization
@@ -320,7 +320,7 @@ Bit32u zen3_vermeer_t::get_svm_extensions_bitmask(void) const
          BX_CPUID_SVM_AVIC |
          BX_CPUID_SVM_NESTED_VIRTUALIZATION |
          BX_CPUID_SVM_VIRTUAL_GIF |
-//       BX_CPUID_SVM_GMET | // not implemented yet
+         BX_CPUID_SVM_GMET |
          BX_CPUID_SVM_SSS_CHECK |
          BX_CPUID_SVM_SPEC_CTRL_VIRT |
          BX_CPUID_SVM_NESTED_VMCB_ADDR_CHECK;

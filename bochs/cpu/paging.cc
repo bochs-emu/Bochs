@@ -1412,7 +1412,7 @@ bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address lad
     // hack: ignore isExecute attribute in SMM mode under SVM virtualization
     if (BX_CPU_THIS_PTR in_smm && rw == BX_EXECUTE) rw = BX_READ;
 
-    paddress = nested_walk(paddress, rw, 0, &memtype, (isShadowStack && !user));
+    paddress = nested_walk(paddress, rw, 0, &memtype, !user);
   }
   else
 #endif
@@ -1476,6 +1476,11 @@ bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address lad
       if (user) {
         if (isExecute) {
           tlbEntry->accessBits |= TLB_UserExecuteOK;
+#if BX_SUPPORT_SVM
+          // with GMET the page might be not executable by guest supervisor code (nested U/S=1)
+          if (BX_CPU_THIS_PTR in_svm_guest && BX_CPU_THIS_PTR vmcb->ctrls.gmet)
+            tlbEntry->accessBits &= ~TLB_SysExecuteOK;
+#endif
         }
         else {
 #if BX_SUPPORT_CET
@@ -1737,7 +1742,7 @@ void BX_CPU_C::nested_page_fault(Bit64u fault, bx_phy_address guest_paddr, unsig
   Svm_Vmexit(SVM_VMEXIT_NPF, error_code, guest_paddr);
 }
 
-bx_phy_address BX_CPU_C::nested_walk_long_mode(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor_shadow_stack)
+bx_phy_address BX_CPU_C::nested_walk_long_mode(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor)
 {
   bx_phy_address entry_addr[5];
   Bit64u entry[5];
@@ -1747,10 +1752,12 @@ bx_phy_address BX_CPU_C::nested_walk_long_mode(bx_phy_address guest_paddr, unsig
   SVM_CONTROLS *ctrls = &BX_CPU_THIS_PTR vmcb->ctrls;
   SVM_HOST_STATE *host_state = &BX_CPU_THIS_PTR vmcb->host_state;
 
-  // with supervisor shadow stack restrictions supervisor shadow stack accesses are reported as supervisor accesses
-  bool npf_supervisor = false;
+  // with GMET enabled the guest user/supervisor indication is reported in the nested page fault error code
+  bool npf_supervisor = ctrls->gmet && supervisor;
 #if BX_SUPPORT_CET
-  if (ctrls->sss_check) npf_supervisor = supervisor_shadow_stack;
+  bool supervisor_shadow_stack = supervisor && (rw & 4) != 0;
+  // with supervisor shadow stack restrictions supervisor shadow stack accesses are reported as supervisor accesses
+  if (ctrls->sss_check && supervisor_shadow_stack) npf_supervisor = true;
 #endif
   bx_phy_address ppf = ctrls->ncr3 & BX_CR3_PAGING_MASK;
   // nested page tables use the host paging mode
@@ -1808,6 +1815,11 @@ bx_phy_address BX_CPU_C::nested_walk_long_mode(bx_phy_address guest_paddr, unsig
 
   bool fault = !priv_check[priv_index] || (nx_page && rw == BX_EXECUTE);
 
+  // GMET: guest supervisor code cannot be executed from nested U/S=1 pages, nested U/S=0 pages
+  // are executable at any guest privilege level
+  if (ctrls->gmet && rw == BX_EXECUTE)
+    fault = nx_page || (supervisor && (combined_access & BX_COMBINED_ACCESS_USER) != 0);
+
   Bit64u sss_page = 0;
 #if BX_SUPPORT_CET
   if (ctrls->sss_check) {
@@ -1841,7 +1853,7 @@ bx_phy_address BX_CPU_C::nested_walk_long_mode(bx_phy_address guest_paddr, unsig
   return ppf | (bx_phy_address)(guest_paddr & offset_mask);
 }
 
-bx_phy_address BX_CPU_C::nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor_shadow_stack)
+bx_phy_address BX_CPU_C::nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor)
 {
   bx_phy_address entry_addr[2];
   Bit64u entry[2];
@@ -1857,10 +1869,12 @@ bx_phy_address BX_CPU_C::nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw
   SVM_CONTROLS *ctrls = &BX_CPU_THIS_PTR vmcb->ctrls;
   SVM_HOST_STATE *host_state = &BX_CPU_THIS_PTR vmcb->host_state;
 
-  // with supervisor shadow stack restrictions supervisor shadow stack accesses are reported as supervisor accesses
-  bool npf_supervisor = false;
+  // with GMET enabled the guest user/supervisor indication is reported in the nested page fault error code
+  bool npf_supervisor = ctrls->gmet && supervisor;
 #if BX_SUPPORT_CET
-  if (ctrls->sss_check) npf_supervisor = supervisor_shadow_stack;
+  bool supervisor_shadow_stack = supervisor && (rw & 4) != 0;
+  // with supervisor shadow stack restrictions supervisor shadow stack accesses are reported as supervisor accesses
+  if (ctrls->sss_check && supervisor_shadow_stack) npf_supervisor = true;
 #endif
   bx_phy_address ncr3 = ctrls->ncr3 & 0xffffffe0;
   unsigned index = (guest_paddr >> 30) & 0x3;
@@ -1931,6 +1945,11 @@ bx_phy_address BX_CPU_C::nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw
 
   bool fault = !priv_check[priv_index] || (nx_page && rw == BX_EXECUTE);
 
+  // GMET: guest supervisor code cannot be executed from nested U/S=1 pages, nested U/S=0 pages
+  // are executable at any guest privilege level
+  if (ctrls->gmet && rw == BX_EXECUTE)
+    fault = nx_page || (supervisor && (combined_access & BX_COMBINED_ACCESS_USER) != 0);
+
   Bit64u sss_page = 0;
 #if BX_SUPPORT_CET
   if (ctrls->sss_check) {
@@ -1964,7 +1983,7 @@ bx_phy_address BX_CPU_C::nested_walk_PAE(bx_phy_address guest_paddr, unsigned rw
   return ppf | page_offset;
 }
 
-bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype)
+bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor)
 {
   bx_phy_address entry_addr[2];
   Bit32u entry[2];
@@ -1976,6 +1995,9 @@ bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned
   bx_phy_address ppf = ctrls->ncr3 & BX_CR3_PAGING_MASK;
   Bit32u combined_access = BX_COMBINED_ACCESS_WRITE | BX_COMBINED_ACCESS_USER;
 
+  // with GMET enabled the guest user/supervisor indication is reported in the nested page fault error code
+  bool npf_supervisor = ctrls->gmet && supervisor;
+
   for (leaf = BX_LEVEL_PDE;; --leaf) {
     entry_addr[leaf] = ppf + ((guest_paddr >> (10 + 10*leaf)) & 0xffc);
 #if BX_SUPPORT_MEMTYPE
@@ -1986,7 +2008,7 @@ bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned
     Bit32u curr_entry = entry[leaf];
     if (!(curr_entry & 0x1)) {
       BX_DEBUG(("Nested %s Walk: entry not present", bx_paging_level[leaf]));
-      nested_page_fault(ERROR_NOT_PRESENT, guest_paddr, rw, is_page_walk);
+      nested_page_fault(ERROR_NOT_PRESENT, guest_paddr, rw, is_page_walk, npf_supervisor);
     }
 
     combined_access &= curr_entry; // U/S and R/W
@@ -1998,7 +2020,7 @@ bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned
       // 4M paging, only if CR4.PSE enabled, ignore PDE.PS otherwise
       if (curr_entry & PAGING_PDE4M_RESERVED_BITS()) {
         BX_DEBUG(("Nested PSE Walk PDE4M: reserved bit is set: PDE=0x%08x", entry[BX_LEVEL_PDE]));
-        nested_page_fault(ERROR_RESERVED | ERROR_PROTECTION, guest_paddr, rw, is_page_walk);
+        nested_page_fault(ERROR_RESERVED | ERROR_PROTECTION, guest_paddr, rw, is_page_walk, npf_supervisor);
       }
 
       // make up the physical frame number
@@ -2016,8 +2038,15 @@ bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned
         (combined_access & (BX_COMBINED_ACCESS_WRITE | BX_COMBINED_ACCESS_USER)) |
         (unsigned) isWrite;
 
-  if (!priv_check[priv_index])
-    nested_page_fault(ERROR_PROTECTION, guest_paddr, rw, is_page_walk);
+  bool fault = !priv_check[priv_index];
+
+  // GMET: guest supervisor code cannot be executed from nested U/S=1 pages, nested U/S=0 pages
+  // are executable at any guest privilege level
+  if (ctrls->gmet && rw == BX_EXECUTE)
+    fault = supervisor && (combined_access & BX_COMBINED_ACCESS_USER) != 0;
+
+  if (fault)
+    nested_page_fault(ERROR_PROTECTION, guest_paddr, rw, is_page_walk, npf_supervisor);
 
 #if BX_SUPPORT_MEMTYPE
   if (memtype)
@@ -2031,7 +2060,7 @@ bx_phy_address BX_CPU_C::nested_walk_legacy(bx_phy_address guest_paddr, unsigned
   return ppf | page_offset;
 }
 
-bx_phy_address BX_CPU_C::nested_walk(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor_shadow_stack)
+bx_phy_address BX_CPU_C::nested_walk(bx_phy_address guest_paddr, unsigned rw, bool is_page_walk, BxMemtype *memtype, bool supervisor)
 {
   SVM_HOST_STATE *host_state = &BX_CPU_THIS_PTR vmcb->host_state;
 
@@ -2039,11 +2068,11 @@ bx_phy_address BX_CPU_C::nested_walk(bx_phy_address guest_paddr, unsigned rw, bo
 
   bx_phy_address paddr;
   if (host_state->efer.get_LMA())
-    paddr = nested_walk_long_mode(guest_paddr, rw, is_page_walk, memtype, supervisor_shadow_stack);
+    paddr = nested_walk_long_mode(guest_paddr, rw, is_page_walk, memtype, supervisor);
   else if (host_state->cr4.get_PAE())
-    paddr = nested_walk_PAE(guest_paddr, rw, is_page_walk, memtype, supervisor_shadow_stack);
+    paddr = nested_walk_PAE(guest_paddr, rw, is_page_walk, memtype, supervisor);
   else
-    paddr = nested_walk_legacy(guest_paddr, rw, is_page_walk, memtype);
+    paddr = nested_walk_legacy(guest_paddr, rw, is_page_walk, memtype, supervisor);
 
   // AVIC: accesses to the guest vAPIC page are redirected to the vAPIC backing page, the nested
   // page table walk is done only for permission checks, its translation is ignored (APM 15.29.3).

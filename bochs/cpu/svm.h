@@ -441,6 +441,7 @@ struct SVM_CONTROLS
 
   bool nested_paging;
   Bit64u ncr3;
+  bool gmet;               // Guest Mode Execute Trap
 #if BX_SUPPORT_CET
   bool sss_check;          // Supervisor Shadow Stack restrictions in nested page tables
 #endif
