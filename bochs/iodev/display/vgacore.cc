@@ -545,15 +545,11 @@ Bit32u bx_vgacore_c::read(Bit32u address, unsigned io_len)
       return retval;
 
     case 0x03c0: /* */
-      if (BX_VGA_THIS s.attribute_ctrl.flip_flop == 0) {
-        retval =
-          (BX_VGA_THIS s.attribute_ctrl.video_enabled << 5) |
-          BX_VGA_THIS s.attribute_ctrl.address;
-        RETURN(retval);
-      } else {
-        BX_ERROR(("io read: 0x3c0: flip_flop != 0"));
-        return(0);
-      }
+      // index and palette address source, also in the data state
+      retval =
+        (BX_VGA_THIS s.attribute_ctrl.video_enabled << 5) |
+        BX_VGA_THIS s.attribute_ctrl.address;
+      RETURN(retval);
       break;
 
     case 0x03c1: /* */
@@ -964,11 +960,10 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
           if (charmap1 > 3) charmap1 = (charmap1 & 3) + 4;
           charmap2 = (value & 0x2C) >> 2;
           if (charmap2 > 3) charmap2 = (charmap2 & 3) + 4;
-          if (BX_VGA_THIS s.CRTC.reg[0x09] > 0) {
-            BX_VGA_THIS s.charmap_address1 = charmap_offset[charmap1];
-            BX_VGA_THIS s.charmap_address2 = charmap_offset[charmap2];
-            BX_VGA_THIS s.vga_mem_updated |= 4;
-          }
+          // the selection is also valid while CRTC09 is not programmed yet
+          BX_VGA_THIS s.charmap_address1 = charmap_offset[charmap1];
+          BX_VGA_THIS s.charmap_address2 = charmap_offset[charmap2];
+          BX_VGA_THIS s.vga_mem_updated |= 4;
           break;
         case 4: /* sequencer: memory mode register */
           BX_VGA_THIS s.sequencer.extended_mem   = (value >> 1) & 0x01;
@@ -1172,6 +1167,8 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
             BX_VGA_THIS s.line_compare &= 0x1ff;
             if (BX_VGA_THIS s.CRTC.reg[0x09] & 0x40) BX_VGA_THIS s.line_compare |= 0x200;
             BX_VGA_THIS s.vga_mem_updated |= 4;
+            // bit 5: vertical blank start bit 9
+            calculate_retrace_timing();
             needs_update = 1;
             break;
           case 0x0A:
@@ -1202,6 +1199,11 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
             if (BX_VGA_THIS s.CRTC.reg[0x14] & 0x40) BX_VGA_THIS s.line_offset <<= 2;
             else if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x40) == 0) BX_VGA_THIS s.line_offset <<= 1;
             needs_update = 1;
+            break;
+          case 0x15:
+          case 0x16:
+            // vertical blank start / end
+            calculate_retrace_timing();
             break;
           case 0x18:
             BX_VGA_THIS s.line_compare &= 0x300;
@@ -1702,6 +1704,10 @@ void bx_vgacore_c::update(void)
       BX_VGA_THIS s.last_bpp = 8;
     }
     if (skip_update()) return;
+    // the preset row scan cannot start below the character cell
+    if (tm_info.v_panning > MSL) {
+      tm_info.v_panning = MSL;
+    }
 
     // pass old text snapshot & new VGA memory contents
     cursor_address = 2*((BX_VGA_THIS s.CRTC.reg[0x0e] << 8) +

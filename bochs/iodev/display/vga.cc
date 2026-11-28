@@ -384,7 +384,10 @@ void bx_vga_c::update(void)
       bx_svga_tileinfo_t info;
       Bit8u dac_size = BX_VGA_THIS vbe.dac_8bit ? 8 : 6;
 
-      if ((BX_VGA_THIS vbe.virtual_start + BX_VGA_THIS vbe.visible_screen_size) > BX_VGA_THIS s.memsize) {
+      // the last row ends 'xres' pixels after its start
+      if ((BX_VGA_THIS vbe.virtual_start +
+           (Bit64u)(BX_VGA_THIS vbe.yres - 1) * BX_VGA_THIS vbe.line_offset +
+           BX_VGA_THIS vbe.xres * BX_VGA_THIS vbe.bpp_multiplier) > BX_VGA_THIS s.memsize) {
         BX_ERROR(("skip address wrap during update() (start = 0x%08x)",
                   BX_VGA_THIS vbe.virtual_start));
         return;
@@ -1422,6 +1425,10 @@ void bx_vga_c::vbe_write(Bit32u address, Bit32u value, unsigned io_len)
               new_width = 0xffff;
             }
 
+            if (new_width < BX_VGA_THIS vbe.xres) {
+              // not enough memory for a larger virtual screen
+              new_width = BX_VGA_THIS vbe.xres;
+            }
             BX_INFO(("VBE recalc virtual width %u height %u",new_width, new_height));
           }
 
@@ -1433,7 +1440,15 @@ void bx_vga_c::vbe_write(Bit32u address, Bit32u value, unsigned io_len)
             BX_VGA_THIS vbe.line_offset = BX_VGA_THIS vbe.virtual_xres >> 3;
           }
           BX_VGA_THIS vbe.visible_screen_size = BX_VGA_THIS vbe.line_offset * BX_VGA_THIS vbe.yres;
-
+          // the display start depends on the line offset
+          BX_VGA_THIS vbe.virtual_start = (Bit32u)BX_VGA_THIS vbe.offset_y * BX_VGA_THIS vbe.line_offset;
+          if (BX_VGA_THIS vbe.bpp != VBE_DISPI_BPP_4) {
+            BX_VGA_THIS vbe.virtual_start += (BX_VGA_THIS vbe.offset_x * BX_VGA_THIS vbe.bpp_multiplier);
+          } else {
+            BX_VGA_THIS vbe.virtual_start += (BX_VGA_THIS vbe.offset_x >> 3);
+          }
+          BX_VGA_THIS vbe.virtual_start &= BX_VGA_THIS s.vgamem_mask;
+          needs_update = 1;
         } break;
         case VBE_DISPI_INDEX_VIRT_HEIGHT:
           BX_ERROR(("VBE: write to virtual height register ignored"));
