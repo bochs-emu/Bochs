@@ -42,6 +42,14 @@ static const Bit16u charmap_offset[8] = {
   0x2000, 0x6000, 0xa000, 0xe000
 };
 
+// 4-bit plane mask expanded to the packed planes: bit i set -> 0xff in byte i
+static const Bit32u plane_mask_expand[16] = {
+  0x00000000, 0x000000ff, 0x0000ff00, 0x0000ffff,
+  0x00ff0000, 0x00ff00ff, 0x00ffff00, 0x00ffffff,
+  0xff000000, 0xff0000ff, 0xff00ff00, 0xff00ffff,
+  0xffff0000, 0xffff00ff, 0xffffff00, 0xffffffff
+};
+
 static const Bit32u text_snap_size[4] = {
   0x20000, 0x10000, 0x8000, 0x8000
 };
@@ -1916,8 +1924,7 @@ bool bx_vgacore_c::mem_write_handler(bx_phy_address addr, unsigned len, void *da
 
 void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
 {
-  Bit32u offset;
-  Bit8u new_val[4] = {0,0,0,0};
+  Bit32u offset, latch, new_val;
   unsigned start_addr;
   Bit8u sequ_map_mask = BX_VGA_THIS s.sequencer.map_mask & 0x0f;
 
@@ -1983,248 +1990,51 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
     return; // out of bounds
   }
 
-  switch (BX_VGA_THIS s.graphics_ctrl.write_mode) {
-    unsigned i;
+  // the 4 planes of an address packed into 32 bits: byte i = plane i
+  latch = BX_VGA_THIS s.graphics_ctrl.latch[0] |
+          ((Bit32u)BX_VGA_THIS s.graphics_ctrl.latch[1] << 8) |
+          ((Bit32u)BX_VGA_THIS s.graphics_ctrl.latch[2] << 16) |
+          ((Bit32u)BX_VGA_THIS s.graphics_ctrl.latch[3] << 24);
+  if (BX_VGA_THIS s.graphics_ctrl.write_mode == 1) {
+    new_val = latch;
+  } else {
+    Bit32u data, bitmask;
 
-    case 0: /* write mode 0 */
-      {
-        const Bit8u bitmask = BX_VGA_THIS s.graphics_ctrl.bitmask;
-        const Bit8u set_reset = BX_VGA_THIS s.graphics_ctrl.set_reset;
-        const Bit8u enable_set_reset = BX_VGA_THIS s.graphics_ctrl.enable_set_reset;
-        /* perform rotate on CPU data in case its needed */
-        if (BX_VGA_THIS s.graphics_ctrl.data_rotate) {
-          value = (value >> BX_VGA_THIS s.graphics_ctrl.data_rotate) |
-                  (value << (8 - BX_VGA_THIS s.graphics_ctrl.data_rotate));
+    /* perform rotate on CPU data (write modes 0 and 3) */
+    if ((BX_VGA_THIS s.graphics_ctrl.write_mode != 2) && BX_VGA_THIS s.graphics_ctrl.data_rotate) {
+      value = (value >> BX_VGA_THIS s.graphics_ctrl.data_rotate) |
+              (value << (8 - BX_VGA_THIS s.graphics_ctrl.data_rotate));
+    }
+    switch (BX_VGA_THIS s.graphics_ctrl.write_mode) {
+      case 0: /* write mode 0: CPU data or set/reset for the enabled planes */
+        {
+          const Bit32u enable_set_reset = plane_mask_expand[BX_VGA_THIS s.graphics_ctrl.enable_set_reset];
+          data = (((Bit32u)value * 0x01010101) & ~enable_set_reset) |
+                 (plane_mask_expand[BX_VGA_THIS s.graphics_ctrl.set_reset] & enable_set_reset);
+          bitmask = (Bit32u)BX_VGA_THIS s.graphics_ctrl.bitmask * 0x01010101;
         }
-        new_val[0] = BX_VGA_THIS s.graphics_ctrl.latch[0] & ~bitmask;
-        new_val[1] = BX_VGA_THIS s.graphics_ctrl.latch[1] & ~bitmask;
-        new_val[2] = BX_VGA_THIS s.graphics_ctrl.latch[2] & ~bitmask;
-        new_val[3] = BX_VGA_THIS s.graphics_ctrl.latch[3] & ~bitmask;
-        switch (BX_VGA_THIS s.graphics_ctrl.raster_op) {
-          case 0: // replace
-            new_val[0] |= ((enable_set_reset & 1)
-                           ? ((set_reset & 1) ? bitmask : 0)
-                           : (value & bitmask));
-            new_val[1] |= ((enable_set_reset & 2)
-                           ? ((set_reset & 2) ? bitmask : 0)
-                           : (value & bitmask));
-            new_val[2] |= ((enable_set_reset & 4)
-                           ? ((set_reset & 4) ? bitmask : 0)
-                           : (value & bitmask));
-            new_val[3] |= ((enable_set_reset & 8)
-                           ? ((set_reset & 8) ? bitmask : 0)
-                           : (value & bitmask));
-            break;
-          case 1: // AND
-            new_val[0] |= ((enable_set_reset & 1)
-                           ? ((set_reset & 1)
-                              ? (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask)
-                              : 0)
-                           : (value & BX_VGA_THIS s.graphics_ctrl.latch[0]) & bitmask);
-            new_val[1] |= ((enable_set_reset & 2)
-                           ? ((set_reset & 2)
-                              ? (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask)
-                              : 0)
-                           : (value & BX_VGA_THIS s.graphics_ctrl.latch[1]) & bitmask);
-            new_val[2] |= ((enable_set_reset & 4)
-                           ? ((set_reset & 4)
-                              ? (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask)
-                              : 0)
-                           : (value & BX_VGA_THIS s.graphics_ctrl.latch[2]) & bitmask);
-            new_val[3] |= ((enable_set_reset & 8)
-                           ? ((set_reset & 8)
-                              ? (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask)
-                              : 0)
-                           : (value & BX_VGA_THIS s.graphics_ctrl.latch[3]) & bitmask);
-            break;
-          case 2: // OR
-            new_val[0]
-              |= ((enable_set_reset & 1)
-                  ? ((set_reset & 1)
-                     ? bitmask
-                     : (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask))
-                  : ((value | BX_VGA_THIS s.graphics_ctrl.latch[0]) & bitmask));
-            new_val[1]
-              |= ((enable_set_reset & 2)
-                  ? ((set_reset & 2)
-                     ? bitmask
-                     : (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask))
-                  : ((value | BX_VGA_THIS s.graphics_ctrl.latch[1]) & bitmask));
-            new_val[2]
-              |= ((enable_set_reset & 4)
-                  ? ((set_reset & 4)
-                     ? bitmask
-                     : (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask))
-                  : ((value | BX_VGA_THIS s.graphics_ctrl.latch[2]) & bitmask));
-            new_val[3]
-              |= ((enable_set_reset & 8)
-                  ? ((set_reset & 8)
-                     ? bitmask
-                     : (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask))
-                  : ((value | BX_VGA_THIS s.graphics_ctrl.latch[3]) & bitmask));
-            break;
-          case 3: // XOR
-            new_val[0]
-              |= ((enable_set_reset & 1)
-                 ? ((set_reset & 1)
-                    ? (~BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask)
-                    : (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask))
-                 : (value ^ BX_VGA_THIS s.graphics_ctrl.latch[0]) & bitmask);
-            new_val[1]
-              |= ((enable_set_reset & 2)
-                 ? ((set_reset & 2)
-                    ? (~BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask)
-                    : (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask))
-                 : (value ^ BX_VGA_THIS s.graphics_ctrl.latch[1]) & bitmask);
-            new_val[2]
-              |= ((enable_set_reset & 4)
-                 ? ((set_reset & 4)
-                    ? (~BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask)
-                    : (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask))
-                 : (value ^ BX_VGA_THIS s.graphics_ctrl.latch[2]) & bitmask);
-            new_val[3]
-              |= ((enable_set_reset & 8)
-                 ? ((set_reset & 8)
-                    ? (~BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask)
-                    : (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask))
-                 : (value ^ BX_VGA_THIS s.graphics_ctrl.latch[3]) & bitmask);
-            break;
-          default:
-            BX_PANIC(("vga_mem_write: write mode 0: op = %u",
-                      (unsigned) BX_VGA_THIS s.graphics_ctrl.raster_op));
-        }
-      }
-      break;
-
-    case 1: /* write mode 1 */
-      for (i=0; i<4; i++) {
-        new_val[i] = BX_VGA_THIS s.graphics_ctrl.latch[i];
-      }
-      break;
-
-    case 2: /* write mode 2 */
-      {
-        const Bit8u bitmask = BX_VGA_THIS s.graphics_ctrl.bitmask;
-
-        new_val[0] = BX_VGA_THIS s.graphics_ctrl.latch[0] & ~bitmask;
-        new_val[1] = BX_VGA_THIS s.graphics_ctrl.latch[1] & ~bitmask;
-        new_val[2] = BX_VGA_THIS s.graphics_ctrl.latch[2] & ~bitmask;
-        new_val[3] = BX_VGA_THIS s.graphics_ctrl.latch[3] & ~bitmask;
-        switch (BX_VGA_THIS s.graphics_ctrl.raster_op) {
-          case 0: // write
-            new_val[0] |= (value & 1) ? bitmask : 0;
-            new_val[1] |= (value & 2) ? bitmask : 0;
-            new_val[2] |= (value & 4) ? bitmask : 0;
-            new_val[3] |= (value & 8) ? bitmask : 0;
-            break;
-          case 1: // AND
-            new_val[0] |= (value & 1)
-              ? (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask)
-              : 0;
-            new_val[1] |= (value & 2)
-              ? (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask)
-              : 0;
-            new_val[2] |= (value & 4)
-              ? (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask)
-              : 0;
-            new_val[3] |= (value & 8)
-              ? (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask)
-              : 0;
-            break;
-          case 2: // OR
-            new_val[0] |= (value & 1)
-              ? bitmask
-              : (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask);
-            new_val[1] |= (value & 2)
-              ? bitmask
-              : (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask);
-            new_val[2] |= (value & 4)
-              ? bitmask
-              : (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask);
-            new_val[3] |= (value & 8)
-              ? bitmask
-              : (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask);
-            break;
-          case 3: // XOR
-            new_val[0] |= (value & 1)
-              ? (~BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask)
-              : (BX_VGA_THIS s.graphics_ctrl.latch[0] & bitmask);
-            new_val[1] |= (value & 2)
-              ? (~BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask)
-              : (BX_VGA_THIS s.graphics_ctrl.latch[1] & bitmask);
-            new_val[2] |= (value & 4)
-              ? (~BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask)
-              : (BX_VGA_THIS s.graphics_ctrl.latch[2] & bitmask);
-            new_val[3] |= (value & 8)
-              ? (~BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask)
-              : (BX_VGA_THIS s.graphics_ctrl.latch[3] & bitmask);
-            break;
-        }
-      }
-      break;
-
-    case 3: /* write mode 3 */
-      {
-        /* perform rotate on CPU data */
-        if (BX_VGA_THIS s.graphics_ctrl.data_rotate) {
-          value = (value >> BX_VGA_THIS s.graphics_ctrl.data_rotate) |
-                  (value << (8 - BX_VGA_THIS s.graphics_ctrl.data_rotate));
-        }
-
-        const Bit8u bitmask = BX_VGA_THIS s.graphics_ctrl.bitmask & value;
-        const Bit8u set_reset = BX_VGA_THIS s.graphics_ctrl.set_reset;
-
-        new_val[0] = BX_VGA_THIS s.graphics_ctrl.latch[0] & ~bitmask;
-        new_val[1] = BX_VGA_THIS s.graphics_ctrl.latch[1] & ~bitmask;
-        new_val[2] = BX_VGA_THIS s.graphics_ctrl.latch[2] & ~bitmask;
-        new_val[3] = BX_VGA_THIS s.graphics_ctrl.latch[3] & ~bitmask;
-
-        value &= bitmask;
-
-        switch (BX_VGA_THIS s.graphics_ctrl.raster_op) {
-          case 0: // write
-            new_val[0] |= (set_reset & 1) ? value : 0;
-            new_val[1] |= (set_reset & 2) ? value : 0;
-            new_val[2] |= (set_reset & 4) ? value : 0;
-            new_val[3] |= (set_reset & 8) ? value : 0;
-            break;
-          case 1: // AND
-            new_val[0] |= ((set_reset & 1) ? value : 0)
-              & BX_VGA_THIS s.graphics_ctrl.latch[0];
-            new_val[1] |= ((set_reset & 2) ? value : 0)
-              & BX_VGA_THIS s.graphics_ctrl.latch[1];
-            new_val[2] |= ((set_reset & 4) ? value : 0)
-              & BX_VGA_THIS s.graphics_ctrl.latch[2];
-            new_val[3] |= ((set_reset & 8) ? value : 0)
-              & BX_VGA_THIS s.graphics_ctrl.latch[3];
-            break;
-          case 2: // OR
-            new_val[0] |= ((set_reset & 1) ? value : 0)
-              | BX_VGA_THIS s.graphics_ctrl.latch[0];
-            new_val[1] |= ((set_reset & 2) ? value : 0)
-              | BX_VGA_THIS s.graphics_ctrl.latch[1];
-            new_val[2] |= ((set_reset & 4) ? value : 0)
-              | BX_VGA_THIS s.graphics_ctrl.latch[2];
-            new_val[3] |= ((set_reset & 8) ? value : 0)
-              | BX_VGA_THIS s.graphics_ctrl.latch[3];
-            break;
-          case 3: // XOR
-            new_val[0] |= ((set_reset & 1) ? value : 0)
-              ^ BX_VGA_THIS s.graphics_ctrl.latch[0];
-            new_val[1] |= ((set_reset & 2) ? value : 0)
-              ^ BX_VGA_THIS s.graphics_ctrl.latch[1];
-            new_val[2] |= ((set_reset & 4) ? value : 0)
-              ^ BX_VGA_THIS s.graphics_ctrl.latch[2];
-            new_val[3] |= ((set_reset & 8) ? value : 0)
-              ^ BX_VGA_THIS s.graphics_ctrl.latch[3];
-            break;
-        }
-      }
-      break;
-
-    default:
-      BX_PANIC(("vga_mem_write: write mode %u ?",
-        (unsigned) BX_VGA_THIS s.graphics_ctrl.write_mode));
+        break;
+      case 2: /* write mode 2: CPU data bits 3:0 are the color */
+        data = plane_mask_expand[value & 0x0f];
+        bitmask = (Bit32u)BX_VGA_THIS s.graphics_ctrl.bitmask * 0x01010101;
+        break;
+      default: /* write mode 3: set/reset, CPU data AND bit mask is the mask */
+        data = plane_mask_expand[BX_VGA_THIS s.graphics_ctrl.set_reset];
+        bitmask = (Bit32u)(BX_VGA_THIS s.graphics_ctrl.bitmask & value) * 0x01010101;
+        break;
+    }
+    switch (BX_VGA_THIS s.graphics_ctrl.raster_op) {
+      case 1: // AND
+        data &= latch;
+        break;
+      case 2: // OR
+        data |= latch;
+        break;
+      case 3: // XOR
+        data ^= latch;
+        break;
+    }
+    new_val = (data & bitmask) | (latch & ~bitmask);
   }
 
   if (!BX_VGA_THIS s.sequencer.odd_even_dis) {
@@ -2232,11 +2042,11 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
     Bit8u mask = sequ_map_mask & (0x05 << plane);
     if (mask > 0) {
       if (mask & 0x03) {
-        value = new_val[plane];
+        value = (Bit8u)(new_val >> (plane * 8));
         BX_VGA_THIS s.memory[((offset & ~1) << 2) | plane] = value;
         BX_VGA_THIS s.vga_mem_updated |= (1 << plane);
       } else {
-        value = new_val[plane + 2];
+        value = (Bit8u)(new_val >> ((plane + 2) * 8));
         BX_VGA_THIS s.memory[((offset & ~1) << 2) | (plane + 2)] = value;
         BX_VGA_THIS s.vga_mem_updated |= (4 << plane);
       }
@@ -2275,13 +2085,13 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
   if (sequ_map_mask & 0x0f) {
     BX_VGA_THIS s.vga_mem_updated |= (sequ_map_mask & 0x0f);
     if (sequ_map_mask & 0x01)
-      BX_VGA_THIS s.memory[offset << 2] = new_val[0];
+      BX_VGA_THIS s.memory[offset << 2] = (Bit8u)new_val;
     if (sequ_map_mask & 0x02)
-      BX_VGA_THIS s.memory[(offset << 2) + 1] = new_val[1];
+      BX_VGA_THIS s.memory[(offset << 2) + 1] = (Bit8u)(new_val >> 8);
     if (sequ_map_mask & 0x04)
-      BX_VGA_THIS s.memory[(offset << 2) + 2] = new_val[2];
+      BX_VGA_THIS s.memory[(offset << 2) + 2] = (Bit8u)(new_val >> 16);
     if (sequ_map_mask & 0x08)
-      BX_VGA_THIS s.memory[(offset << 2) + 3] = new_val[3];
+      BX_VGA_THIS s.memory[(offset << 2) + 3] = (Bit8u)(new_val >> 24);
 
     if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
       unsigned x_tileno, y_first;
