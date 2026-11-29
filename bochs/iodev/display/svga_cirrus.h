@@ -95,6 +95,11 @@ private:
   BX_CIRRUS_SMF void vga_mem_write(bx_phy_address addr, Bit8u value);
   BX_CIRRUS_SMF Bit8u svga_mem_read(Bit32u offset);
   BX_CIRRUS_SMF void svga_mem_write(Bit32u offset, Bit8u value);
+  BX_CIRRUS_SMF void svga_mark_tile_updated(Bit32u offset);
+  BX_CIRRUS_SMF Bit8u svga_latch_data(Bit8u write_mode, unsigned i, Bit8u value);
+  BX_CIRRUS_SMF bool svga_unchained_mode(void);
+  BX_CIRRUS_SMF Bit32u svga_plane_offset(Bit32u offset);
+  BX_CIRRUS_SMF Bit32u plane_addr_mask(void);
   BX_CIRRUS_SMF void load_latches(Bit32u plane_offset);
   BX_CIRRUS_SMF Bit8u planar_mem_read(Bit32u plane_offset);
   BX_CIRRUS_SMF bool planar_mem_write(Bit32u plane_offset, Bit8u value);

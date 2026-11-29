@@ -706,16 +706,64 @@ Bit8u bx_svga_cirrus_c::mem_read(bx_phy_address addr)
   return 0xff;
 }
 
+// plane address mask: the VGA modes use the VGA memory size selected
+// by CR1B, the extended modes address all of the video memory
+Bit32u bx_svga_cirrus_c::plane_addr_mask(void)
+{
+  if ((BX_CIRRUS_THIS sequencer.reg[0x07] & 0x01) == CIRRUS_SR7_BPP_VGA) {
+    return BX_CIRRUS_THIS s.vgamem_mask;
+  }
+  return BX_CIRRUS_THIS memsize_mask >> 2;
+}
+
+// extended unchained addressing: SR4[3] = 0, SR4[2] = 1 and GR6[1] = 0
+// select planar addressing of all video memory with the standard VGA
+// data manipulation (set/reset, rotate, latches, write modes 0-3)
+bool bx_svga_cirrus_c::svga_unchained_mode(void)
+{
+  return !BX_CIRRUS_THIS s.sequencer.chain_four &&
+          BX_CIRRUS_THIS s.sequencer.odd_even_dis &&
+         !BX_CIRRUS_THIS s.graphics_ctrl.chain_odd_even;
+}
+
+// extended unchained mode plane address of a linear video memory offset
+Bit32u bx_svga_cirrus_c::svga_plane_offset(Bit32u offset)
+{
+  if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) == 0x14) {
+    offset <<= 2;
+  } else if (BX_CIRRUS_THIS control.reg[0x0b] & 0x02) {
+    offset <<= 1;
+  }
+  return offset & BX_CIRRUS_THIS plane_addr_mask();
+}
+
 // extended mode read, offset is the linear video memory offset before
 // the BY8 / BY16 address shift
 Bit8u bx_svga_cirrus_c::svga_mem_read(Bit32u offset)
 {
+  if (BX_CIRRUS_THIS svga_unchained_mode()) {
+    return BX_CIRRUS_THIS planar_mem_read(BX_CIRRUS_THIS svga_plane_offset(offset));
+  }
+
   if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) == 0x14) {
     offset <<= 4;
   } else if (BX_CIRRUS_THIS control.reg[0x0b] & 0x02) {
     offset <<= 3;
   }
   offset &= BX_CIRRUS_THIS memsize_mask;
+  if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x02) ||
+      ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) == 0x14)) {
+    // BY8 / BY16: the latches are loaded from the block, GR4 selects the
+    // returned byte (GR4[2:0] with BY8)
+    BX_CIRRUS_THIS load_latches(offset >> 2);
+    Bit8u plane = BX_CIRRUS_THIS control.reg[0x04] & ((BX_CIRRUS_THIS control.reg[0x0b] & 0x02) ? 7 : 3);
+    return BX_CIRRUS_THIS s.memory[(offset + plane) & BX_CIRRUS_THIS memsize_mask];
+  }
+  if (BX_CIRRUS_THIS s.sequencer.chain_four) {
+    // chain-4: the latches are loaded from the aligned dword (8 bytes with
+    // the eight-byte data latches)
+    BX_CIRRUS_THIS load_latches(offset >> 2);
+  }
   return *(BX_CIRRUS_THIS s.memory + offset);
 }
 
@@ -761,7 +809,7 @@ void bx_svga_cirrus_c::load_latches(Bit32u plane_offset)
   BX_CIRRUS_THIS s.graphics_ctrl.latch[2] = BX_CIRRUS_THIS s.memory[addr + 2];
   BX_CIRRUS_THIS s.graphics_ctrl.latch[3] = BX_CIRRUS_THIS s.memory[addr + 3];
   if (BX_CIRRUS_THIS control.reg[0x0b] & 0x08) {
-    Bit32u ext_addr = ((plane_offset + 1) & BX_CIRRUS_THIS s.vgamem_mask) << 2;
+    Bit32u ext_addr = ((plane_offset + 1) & BX_CIRRUS_THIS plane_addr_mask()) << 2;
     BX_CIRRUS_THIS ext_latch[0] = BX_CIRRUS_THIS s.memory[ext_addr];
     BX_CIRRUS_THIS ext_latch[1] = BX_CIRRUS_THIS s.memory[ext_addr + 1];
     BX_CIRRUS_THIS ext_latch[2] = BX_CIRRUS_THIS s.memory[ext_addr + 2];
@@ -953,11 +1001,68 @@ void bx_svga_cirrus_c::mem_write(bx_phy_address addr, Bit8u value)
   }
 }
 
+// extended mode chained / BY8 / BY16 write modes 0-3: data for byte i of
+// the latch block, set/reset is disabled in the extended modes
+Bit8u bx_svga_cirrus_c::svga_latch_data(Bit8u write_mode, unsigned i, Bit8u value)
+{
+  Bit8u latch = (i < 4) ? BX_CIRRUS_THIS s.graphics_ctrl.latch[i] : BX_CIRRUS_THIS ext_latch[i - 4];
+  Bit8u bitmask = BX_CIRRUS_THIS s.graphics_ctrl.bitmask;
+  Bit8u rotate = BX_CIRRUS_THIS s.graphics_ctrl.data_rotate;
+  Bit8u data;
+
+  switch (write_mode) {
+    case 1:
+      return latch;
+    case 2:
+      data = (value & (1 << i)) ? 0xff : 0x00;
+      break;
+    case 3:
+      if (rotate) value = (Bit8u)((value >> rotate) | (value << (8 - rotate)));
+      bitmask &= value;
+      data = (BX_CIRRUS_THIS control.shadow_reg0 & (1 << i)) ? 0xff : 0x00;
+      break;
+    default:
+      if (rotate) value = (Bit8u)((value >> rotate) | (value << (8 - rotate)));
+      data = value;
+      break;
+  }
+
+  switch (BX_CIRRUS_THIS s.graphics_ctrl.raster_op) {
+    case 1: // AND
+      return (Bit8u)((data | ~bitmask) & latch);
+    case 2: // OR
+      return (Bit8u)((data & bitmask) | latch);
+    case 3: // XOR
+      return (Bit8u)((data & bitmask) ^ latch);
+    default: // replace
+      return (Bit8u)((data & bitmask) | (latch & ~bitmask));
+  }
+}
+
 // extended mode write, offset is the linear video memory offset before
 // the BY8 / BY16 address shift
 void bx_svga_cirrus_c::svga_mem_write(Bit32u offset, Bit8u value)
 {
-  unsigned x, y;
+  Bit8u write_mode;
+
+  if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x04) == 0x04) {
+    write_mode = BX_CIRRUS_THIS control.reg[0x05] & 0x07;
+  } else {
+    write_mode = BX_CIRRUS_THIS s.graphics_ctrl.write_mode;
+  }
+
+  if (BX_CIRRUS_THIS svga_unchained_mode() && (write_mode < 4)) {
+    Bit32u plane_offset = BX_CIRRUS_THIS svga_plane_offset(offset);
+    if (BX_CIRRUS_THIS planar_mem_write(plane_offset, value)) {
+      BX_CIRRUS_THIS svga_mark_tile_updated(plane_offset << 2);
+      BX_CIRRUS_THIS svga_mark_tile_updated((plane_offset << 2) + 3);
+      if (BX_CIRRUS_THIS control.reg[0x0b] & 0x08) {
+        Bit32u ext_addr = ((plane_offset + 1) & BX_CIRRUS_THIS plane_addr_mask()) << 2;
+        BX_CIRRUS_THIS svga_mark_tile_updated(ext_addr + 3);
+      }
+    }
+    return;
+  }
 
   if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) == 0x14) {
     offset <<= 4;
@@ -965,16 +1070,44 @@ void bx_svga_cirrus_c::svga_mem_write(Bit32u offset, Bit8u value)
     offset <<= 3;
   }
   offset &= BX_CIRRUS_THIS memsize_mask;
-  Bit8u mode = BX_CIRRUS_THIS control.reg[0x05] & 0x07;
-  if ((mode < 4) || (mode > 5) || ((BX_CIRRUS_THIS control.reg[0x0b] & 0x4) == 0)) {
-    *(BX_CIRRUS_THIS s.memory + offset) = value;
-  } else {
+  if ((write_mode == 4) || (write_mode == 5)) {
     if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) != 0x14) {
-      mem_write_mode4and5_8bpp(mode, offset, value);
+      mem_write_mode4and5_8bpp(write_mode, offset, value);
     } else {
-      mem_write_mode4and5_16bpp(mode, offset, value);
+      mem_write_mode4and5_16bpp(write_mode, offset, value);
     }
+  } else if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x02) ||
+             ((BX_CIRRUS_THIS control.reg[0x0b] & 0x14) == 0x14)) {
+    // BY8 / BY16: the byte address selects a latch sized block, each byte
+    // is enabled by an SR2 bit (bit 7 = byte 0 with the extended writes)
+    unsigned count = (BX_CIRRUS_THIS control.reg[0x0b] & 0x08) ? 8 : 4;
+    Bit8u mask = BX_CIRRUS_THIS sequencer.reg[0x02];
+    for (unsigned i = 0; i < count; i++) {
+      Bit8u enable = (BX_CIRRUS_THIS control.reg[0x0b] & 0x04) ? (0x80 >> i) : (1 << i);
+      if (mask & enable) {
+        BX_CIRRUS_THIS s.memory[(offset + i) & BX_CIRRUS_THIS memsize_mask] =
+          BX_CIRRUS_THIS svga_latch_data(write_mode, i, value);
+      }
+    }
+    BX_CIRRUS_THIS svga_mark_tile_updated(offset);
+    BX_CIRRUS_THIS svga_mark_tile_updated(offset + count - 1);
+    return;
+  } else if (BX_CIRRUS_THIS s.sequencer.chain_four) {
+    // chain-4: A1:A0 select the plane, combined with its latch
+    unsigned plane = offset & 3;
+    if (BX_CIRRUS_THIS s.sequencer.map_mask & (1 << plane)) {
+      *(BX_CIRRUS_THIS s.memory + offset) = BX_CIRRUS_THIS svga_latch_data(write_mode, plane, value);
+    }
+  } else {
+    *(BX_CIRRUS_THIS s.memory + offset) = value;
   }
+  BX_CIRRUS_THIS svga_mark_tile_updated(offset);
+}
+
+void bx_svga_cirrus_c::svga_mark_tile_updated(Bit32u offset)
+{
+  unsigned x, y;
+
   Bit32u dstart = (Bit32u)(BX_CIRRUS_THIS disp_ptr - BX_CIRRUS_THIS s.memory);
   // svga_pitch is 0 if the guest programmed CRTC offset register 0x13 to 0
   if ((offset >= dstart) && (BX_CIRRUS_THIS svga_pitch > 0)) {
@@ -1337,7 +1470,7 @@ bool bx_svga_cirrus_c::planar_mem_write(Bit32u plane_offset, Bit8u value)
       if (sequ_map_mask & 0x10)
         BX_CIRRUS_THIS s.memory[(plane_offset << 2) + 3] = new_val[3];
       if ((BX_CIRRUS_THIS control.reg[0x0b] & 0x08) == 0x08) {
-        Bit32u ext_addr = ((plane_offset + 1) & BX_CIRRUS_THIS s.vgamem_mask) << 2;
+        Bit32u ext_addr = ((plane_offset + 1) & BX_CIRRUS_THIS plane_addr_mask()) << 2;
         if (sequ_map_mask & 0x08)
           BX_CIRRUS_THIS s.memory[ext_addr] = new_val[4];
         if (sequ_map_mask & 0x04)
@@ -2759,7 +2892,18 @@ void bx_svga_cirrus_c::svga_write_control(Bit32u address, unsigned index, Bit8u 
       break;
     case 0x09: // bank offset #0
     case 0x0A: // bank offset #1
+      BX_CIRRUS_THIS control.reg[index] = value;
+      update_bank_ptr(0);
+      update_bank_ptr(1);
+      break;
     case 0x0B:
+      if ((old_value & 0x04) && !(value & 0x04)) {
+        // turning the extended write modes off clears GR0[7:4], GR1[7:4]
+        // and the extended write mode bit GR5[2]
+        BX_CIRRUS_THIS control.shadow_reg0 &= 0x0f;
+        BX_CIRRUS_THIS control.shadow_reg1 &= 0x0f;
+        BX_CIRRUS_THIS control.reg[0x05] &= ~0x04;
+      }
       BX_CIRRUS_THIS control.reg[index] = value;
       update_bank_ptr(0);
       update_bank_ptr(1);
