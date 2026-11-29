@@ -1454,6 +1454,7 @@ struct _cmdfifo_info
   Bit32u  depth_needed; /* depth needed for command */
   Bit32u  holes;        /* number of holes */
   Bit32u  retAddr;
+  Bit32u  jsr_count;    /* packets processed in the current subroutine */
   bool    cmd_ready;
   bool    jsr;
 };

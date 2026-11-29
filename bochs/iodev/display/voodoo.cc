@@ -906,6 +906,9 @@ void bx_voodoo_1_2_c::reset(unsigned type)
     v->pci.init_enable = 0x0000;
   }
 
+  // registers, FIFOs and CMDFIFO return to the power-on state
+  voodoo_reset_state();
+
   s.vdraw.output_on = 0;
   if (s.vdraw.override_on) {
     mode_change_timer_handler(this);
@@ -959,15 +962,30 @@ void bx_voodoo_1_2_c::after_restore_state(void)
 bool bx_voodoo_1_2_c::mem_read_handler(bx_phy_address addr, unsigned len,
                                        void *data, void *param)
 {
-  Bit32u val = voodoo_r((addr>>2) & 0x3FFFFF);
+  Bit32u val;
+  if ((len == 8) || (len == 16)) {
+    // MMX / SSE copies: read as dwords
+    for (unsigned i = 0; i < (len >> 2); i++) {
+      val = voodoo_r(((addr>>2) + i) & 0x3FFFFF);
+#ifdef BX_LITTLE_ENDIAN
+      ((Bit32u*)data)[i] = val;
+#else
+      ((Bit32u*)data)[(len >> 2) - 1 - i] = val;
+#endif
+    }
+    return 1;
+  }
+  val = voodoo_r((addr>>2) & 0x3FFFFF);
   if (len == 4)
     *(Bit32u*)data = val;
   else if ((len == 2) && ((addr & 3) != 3))
     *(Bit16u*)data = val >> ((addr & 3) * 8);
   else if (len == 1)
     *(Bit8u*)data = val >> ((addr & 3) * 8);
-  else
+  else {
     BX_ERROR(("Voodoo mem_read_handler: unknown len=%d", len));
+    memset(data, 0xff, len);
+  }
 
   return 1;
 }

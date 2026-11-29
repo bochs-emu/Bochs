@@ -2911,7 +2911,7 @@ Bit32u cmdfifo_calc_depth_needed(cmdfifo_info *f)
       needed = 2 + ((command >> 3) & 0x7ffff);
       break;
     case 6:
-      needed = 4;
+      needed = 5;
       break;
     default:
       BX_ERROR(("CMDFIFO: unsupported packet type %d", type));
@@ -2991,6 +2991,13 @@ void cmdfifo_process(cmdfifo_info *f)
   int i, w0, wn;
   setup_vertex svert = {0};
 
+  /* a subroutine without RET would keep the FIFO thread busy forever */
+  if (f->jsr && (++f->jsr_count > 0x100000)) {
+    BX_ERROR(("cmdfifo_process(): subroutine without RET, returning"));
+    f->rdptr = f->retAddr;
+    f->retAddr = 0;
+    f->jsr = false;
+  }
   command = cmdfifo_r(f);
   type = (Bit8u)(command & 0x07);
   switch (type) {
@@ -3004,6 +3011,7 @@ void cmdfifo_process(cmdfifo_info *f)
             BX_ERROR(("cmdfifo_process(): JSR: already inside of subroutine"));
           } else {
             f->jsr = true;
+            f->jsr_count = 0;
             f->retAddr = f->rdptr;
             f->rdptr = (command >> 4) & 0xfffffc;
           }
@@ -4027,6 +4035,49 @@ void banshee_bitblt_init()
   SETUP_BITBLT(0xf5, src_or_notdst, BX_ROP_PATTERN);     // PDno
   SETUP_BITBLT(0xfa, src_or_dst, BX_ROP_PATTERN);        // DPo
   SETUP_BITBLT(0xff, 1, 0);                              // 1
+}
+
+/* hardware reset of the Voodoo 1/2 state: registers, FIFOs and CMDFIFO */
+/* (same register values as voodoo_init()) */
+void voodoo_reset_state(void)
+{
+  int i;
+
+  BX_LOCK(fifo_mutex);
+  fifo_reset(&v->pci.fifo);
+  fifo_reset(&v->fbi.fifo);
+  v->pci.fifo.enabled = 0;
+  v->pci.op_pending = 0;
+  v->fbi.swaps_pending = 0;
+  v->fbi.vblank_swap_pending = 0;
+  BX_UNLOCK(fifo_mutex);
+  BX_LOCK(cmdfifo_mutex);
+  for (i = 0; i < 2; i++) {
+    v->fbi.cmdfifo[i].enabled = 0;
+    v->fbi.cmdfifo[i].cmd_ready = 0;
+    v->fbi.cmdfifo[i].depth = 0;
+    v->fbi.cmdfifo[i].depth_needed = ~0;
+    v->fbi.cmdfifo[i].holes = 0;
+    v->fbi.cmdfifo[i].jsr = 0;
+  }
+  BX_UNLOCK(cmdfifo_mutex);
+  memset(v->reg, 0, sizeof(v->reg));
+  v->reg[fbiInit0].u = (1 << 4) | (0x10 << 6);
+  v->reg[fbiInit1].u = (1 << 1) | (1 << 8) | (1 << 12) | (2 << 20);
+  v->reg[fbiInit2].u = (1 << 6) | (0x100 << 23);
+  v->reg[fbiInit3].u = (2 << 13) | (0xf << 17);
+  v->reg[fbiInit4].u = (1 << 0);
+  v->alt_regmap = 0;
+  v->fbi.yorigin = 0;
+  v->fbi.fifo.enabled = FBIINIT0_ENABLE_MEMORY_FIFO(v->reg[fbiInit0].u);
+  memset(v->dac.reg, 0, sizeof(v->dac.reg));
+  v->dac.read_result = 0;
+  recompute_video_memory(v);
+  for (i = 0; i < MAX_TMU; i++) {
+    v->tmu[i].regdirty = 1;
+    v->tmu[i].ncc[0].dirty = 1;
+    v->tmu[i].ncc[1].dirty = 1;
+  }
 }
 
 void voodoo_init(Bit8u _type)
