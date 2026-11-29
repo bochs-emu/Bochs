@@ -856,6 +856,8 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
           case 0x04: case 0x05: case 0x06: case 0x07:
           case 0x08: case 0x09: case 0x0a: case 0x0b:
           case 0x0c: case 0x0d: case 0x0e: case 0x0f:
+            // the palette registers have 6 bits
+            value &= 0x3f;
             if (value != BX_VGA_THIS s.attribute_ctrl.palette_reg[BX_VGA_THIS s.attribute_ctrl.address]) {
               BX_VGA_THIS s.attribute_ctrl.palette_reg[BX_VGA_THIS s.attribute_ctrl.address] =
                 value;
@@ -1253,7 +1255,7 @@ void bx_vgacore_c::set_override(bool enabled, void *dev)
 
 Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, Bit16u lc, bool bs, Bit8u *vgamem_ptr)
 {
-  Bit8u attribute, bit_no, palette_reg_val, DAC_regno;
+  Bit8u attribute, bit_no, palette_reg_val;
   Bit32u byte_offset;
 
   if (BX_VGA_THIS s.x_dotclockdiv2) x >>= 1;
@@ -1278,6 +1280,15 @@ Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, Bit16u lc, b
     }
   }
   palette_reg_val = BX_VGA_THIS s.attribute_ctrl.palette_reg[attribute];
+  return palette_to_dac_index(palette_reg_val);
+}
+
+// DAC register for an attribute palette register value (Color Select
+// register and PEL mask applied)
+Bit8u bx_vgacore_c::palette_to_dac_index(Bit8u palette_reg_val)
+{
+  Bit8u DAC_regno;
+
   if (BX_VGA_THIS s.attribute_ctrl.mode_ctrl.internal_palette_size) {
     // use 4 lower bits from palette register
     // use 4 higher bits from color select register
@@ -1492,7 +1503,7 @@ void bx_vgacore_c::update(void)
                   byte_offset = ((byte_offset & ~1) << 2) | (byte_offset & 1);
                   palette_reg_val = (BX_VGA_THIS s.memory[byte_offset]) >> attribute;
                   palette_reg_val &= 3;
-                  DAC_regno = BX_VGA_THIS s.attribute_ctrl.palette_reg[palette_reg_val];
+                  DAC_regno = palette_to_dac_index(BX_VGA_THIS s.attribute_ctrl.palette_reg[palette_reg_val]);
                   BX_VGA_THIS s.tile[r*X_TILESIZE + c] = DAC_regno;
                 }
               }
@@ -1517,6 +1528,8 @@ void bx_vgacore_c::update(void)
           if (BX_VGA_THIS s.misc_output.select_high_bank != 1)
             BX_DEBUG(("update: select_high_bank != 1"));
 
+          Bit8u h_panning;
+
           line_offset = BX_VGA_THIS s.line_offset;
           start_addr <<= 2;
 
@@ -1526,15 +1539,20 @@ void bx_vgacore_c::update(void)
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
                   if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  // pel panning in 256 color mode: 2 steps per pixel
+                  h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
                   if (y > line_compare) {
                     row_addr = (y - line_compare - 1) * line_offset;
+                    if (BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
+                      h_panning = 0;
+                    }
                   } else {
                     row_addr = start_addr + (y * line_offset);
                   }
                   for (c=0; c<X_TILESIZE; c++) {
-                    x = (xc + c) >> 1;
+                    x = ((xc + c) >> 1) + h_panning;
                     byte_offset = (row_addr + x) & 0xffff;
-                    color = BX_VGA_THIS s.memory[byte_offset];
+                    color = BX_VGA_THIS s.memory[byte_offset] & BX_VGA_THIS s.pel.mask;
                     BX_VGA_THIS s.tile[r*X_TILESIZE + c] = color;
                   }
                 }
@@ -1568,7 +1586,7 @@ void bx_vgacore_c::update(void)
                     x = (xc + c) >> 1;
                     x += h_panning;
                     byte_offset = (row_addr + x) & 0x3ffff;
-                    color = BX_VGA_THIS s.memory[byte_offset];
+                    color = BX_VGA_THIS s.memory[byte_offset] & BX_VGA_THIS s.pel.mask;
                     BX_VGA_THIS s.tile[r*X_TILESIZE + c] = color;
                   }
                 }
@@ -1598,7 +1616,7 @@ void bx_vgacore_c::update(void)
                   for (c=0; c<X_TILESIZE; c++) {
                     x = (xc + c) >> 1;
                     byte_offset = (((row_addr + ((x >> 2) << 1)) << 2) | (x & 3)) & 0x3ffff;
-                    color = BX_VGA_THIS s.memory[byte_offset];
+                    color = BX_VGA_THIS s.memory[byte_offset] & BX_VGA_THIS s.pel.mask;
                     BX_VGA_THIS s.tile[r*X_TILESIZE + c] = color;
                   }
                 }
@@ -1657,7 +1675,7 @@ void bx_vgacore_c::update(void)
     }
     for (int index = 0; index < 16; index++) {
       tm_info.actl_palette[index] =
-        BX_VGA_THIS s.attribute_ctrl.palette_reg[index] & BX_VGA_THIS s.pel.mask;
+        palette_to_dac_index(BX_VGA_THIS s.attribute_ctrl.palette_reg[index]);
     }
 
     // Vertical Display End: find out how many lines are displayed
@@ -1765,6 +1783,8 @@ Bit8u bx_vgacore_c::mem_read(bx_phy_address addr)
   Bit8u read_map_select = BX_VGA_THIS s.graphics_ctrl.read_map_select;
 
   if (addr >= 0xA0000) {
+    // Misc Output bit 1: CPU access to the video memory enabled
+    if (!BX_VGA_THIS s.misc_output.enable_ram) return 0xff;
     switch (BX_VGA_THIS s.graphics_ctrl.memory_mapping) {
       case 1: // 0xA0000 .. 0xAFFFF
         if (addr > 0xAFFFF) return 0xff;
@@ -1871,6 +1891,8 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
   Bit8u sequ_map_mask = BX_VGA_THIS s.sequencer.map_mask & 0x0f;
 
   if (addr >= 0xA0000) {
+    // Misc Output bit 1: CPU access to the video memory enabled
+    if (!BX_VGA_THIS s.misc_output.enable_ram) return;
     switch (BX_VGA_THIS s.graphics_ctrl.memory_mapping) {
       case 1: // 0xA0000 .. 0xAFFFF
         if ((addr < 0xA0000) || (addr > 0xAFFFF)) return;
@@ -1926,6 +1948,9 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
           SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
         }
       }
+    } else {
+      // text mode: the text buffer is reloaded from the planes
+      BX_VGA_THIS s.text_buffer_update = true;
     }
     return;
   }
@@ -2325,6 +2350,9 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
           }
         }
       }
+    } else if (sequ_map_mask & 0x03) {
+      // text mode: the text buffer is reloaded from the planes
+      BX_VGA_THIS s.text_buffer_update = true;
     }
   }
 }
