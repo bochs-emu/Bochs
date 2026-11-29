@@ -127,11 +127,13 @@ protected:
   Bit32u read(Bit32u address, unsigned io_len);
   void   write(Bit32u address, Bit32u value, unsigned io_len, bool no_log);
 
-  Bit8u get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, Bit16u lc, bool bs, Bit8u *vgamem_ptr);
+  Bit8u get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, unsigned row_scan, Bit16u lc, bool bs, Bit8u *vgamem_ptr);
+  Bit32u cga_compat_address(Bit32u addr, unsigned row_scan);
   Bit8u palette_to_dac_index(Bit8u palette_reg_val);
   virtual void update(void);
   void determine_screen_dimensions(unsigned *piHeight, unsigned *piWidth);
   void mark_scanlines_dirty(unsigned x_tileno, unsigned y_first);
+  void mark_cga_compat_dirty(Bit32u addr);
   void update_scanline_count(void);
   void calculate_retrace_timing(void);
   bool skip_update(void);

@@ -691,7 +691,7 @@ void bx_vga_c::update(void)
               for (c=0; c<X_TILESIZE; c++) {
                 x = xc + c;
                 BX_VGA_THIS s.tile[r*X_TILESIZE + c] =
-                  BX_VGA_THIS get_vga_pixel(x, y, row_addr, 0xffff, 0, BX_VGA_THIS s.memory);
+                  BX_VGA_THIS get_vga_pixel(x, y, row_addr, 0, 0xffff, 0, BX_VGA_THIS s.memory);
               }
             }
             SET_TILE_UPDATED(BX_VGA_THIS, xti, yti, 0);

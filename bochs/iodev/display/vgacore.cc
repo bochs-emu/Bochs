@@ -1265,7 +1265,21 @@ void bx_vgacore_c::set_override(bool enabled, void *dev)
   }
 }
 
-Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, Bit16u lc, bool bs, Bit8u *vgamem_ptr)
+// memory address of a CRTC address: with CRTC17 bit 0 / bit 1 clear (CGA /
+// Hercules compatible addressing) the row scan counter bit 0 / bit 1 replaces
+// address bit 13 / bit 14
+Bit32u bx_vgacore_c::cga_compat_address(Bit32u addr, unsigned row_scan)
+{
+  if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x01) == 0) {
+    addr = (addr & ~0x2000) | ((row_scan & 1) << 13);
+  }
+  if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x02) == 0) {
+    addr = (addr & ~0x4000) | ((row_scan & 2) << 13);
+  }
+  return addr;
+}
+
+Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, unsigned row_scan, Bit16u lc, bool bs, Bit8u *vgamem_ptr)
 {
   Bit8u attribute, bit_no, palette_reg_val;
   Bit32u byte_offset;
@@ -1275,7 +1289,7 @@ Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, Bit16u lc, b
     x += BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning;
   }
   bit_no = 7 - (x % 8);
-  byte_offset = ((raddr + (x / 8)) << 2) & BX_VGA_THIS s.vgamem_mask;
+  byte_offset = (cga_compat_address(raddr + (x / 8), row_scan) << 2) & BX_VGA_THIS s.vgamem_mask;
   attribute =
     (((vgamem_ptr[byte_offset] >> bit_no) & 0x01) << 0) |
     (((vgamem_ptr[byte_offset + 1] >> bit_no) & 0x01) << 1) |
@@ -1342,6 +1356,63 @@ void bx_vgacore_c::mark_scanlines_dirty(unsigned x_tileno, unsigned y_first)
 
   for (unsigned y_tileno = y_first / Y_TILESIZE; y_tileno <= (y_last / Y_TILESIZE); y_tileno++) {
     SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+  }
+}
+
+// mark the tiles showing the memory address addr in the 16 color modes with
+// CGA / Hercules compatible addressing (CRTC17 bit 0 / 1 clear): address bit
+// 13 / 14 selects the row scan counter bits, the CRTC address bits replaced
+// by them can have any value
+void bx_vgacore_c::mark_cga_compat_dirty(Bit32u addr)
+{
+  unsigned max_scan = (BX_VGA_THIS s.CRTC.reg[0x09] & 0x1f) + 1;
+  unsigned dbl = (BX_VGA_THIS s.CRTC.reg[0x09] & 0x80) ? 1 : 0;
+  // a byte holds 8 (16 with dot clock / 2) pixels, horizontal pel panning
+  // moves them left (into the previous tile)
+  int pxwidth = BX_VGA_THIS s.x_dotclockdiv2 ? 16 : 8;
+  int pan, xs;
+  Bit32u subst_mask = 0, ma, base, rel;
+  unsigned scan_mask, scan_bits, part, ma_bits, r, y, y_first, y_last;
+
+  if (BX_VGA_THIS s.line_offset == 0) // CRTC offset register 0x13 programmed to 0
+    return;
+  if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x01) == 0) subst_mask |= 0x2000;
+  if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x02) == 0) subst_mask |= 0x4000;
+  scan_mask = subst_mask >> 13;
+  scan_bits = (addr & subst_mask) >> 13;
+  for (ma_bits = 0; ma_bits < 4; ma_bits++) {
+    if (ma_bits & ~scan_mask) continue;
+    ma = (addr & ~subst_mask) | (ma_bits << 13);
+    // part 0: upper screen, part 1: lower screen (after line compare)
+    for (part = 0; part < 2; part++) {
+      pan = (BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning & 0x0f) * (pxwidth / 8);
+      if (part == 0) {
+        base = BX_VGA_THIS s.CRTC.start_addr;
+        y_first = 0;
+      } else {
+        if (BX_VGA_THIS s.line_compare >= BX_VGA_THIS s.vertical_display_end)
+          break;
+        base = 0;
+        y_first = BX_VGA_THIS s.line_compare + 1;
+        if (BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) pan = 0;
+      }
+      if (ma < base) continue;
+      rel = ma - base;
+      xs = (rel % BX_VGA_THIS s.line_offset) * pxwidth - pan;
+      if ((xs + pxwidth) <= 0) continue;
+      for (r = 0; r < max_scan; r++) {
+        if ((r & scan_mask) != scan_bits) continue;
+        y = y_first + (((rel / BX_VGA_THIS s.line_offset) * max_scan + r) << dbl);
+        if ((y > BX_VGA_THIS s.vertical_display_end) ||
+            ((part == 0) && (y > BX_VGA_THIS s.line_compare)))
+          break;
+        y_last = y + dbl;
+        for (y = y / Y_TILESIZE; y <= (y_last / Y_TILESIZE); y++) {
+          SET_TILE_UPDATED(BX_VGA_THIS, (xs < 0) ? 0 : ((unsigned)xs / X_TILESIZE), y, 1);
+          SET_TILE_UPDATED(BX_VGA_THIS, (unsigned)(xs + pxwidth - 1) / X_TILESIZE, y, 1);
+        }
+      }
+    }
   }
 }
 
@@ -1462,22 +1533,33 @@ void bx_vgacore_c::update(void)
         line_compare = BX_VGA_THIS s.line_compare;
         line_compare /= BX_VGA_THIS s.y_scanlines;
 
-        if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (used for CGA 640x200x2)
+        if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x03) != 0x03) {
+          // CGA / Hercules compatible addressing (CGA 640x200x2): the row
+          // scan counter replaces memory address bit 13 / 14. The row scan
+          // counter counts 0 .. max scan line (every 2nd scan line with
+          // CRTC09 bit 7), then the row address advances by the offset.
+          // Both restart at the line compare scan line.
+          unsigned max_scan = (BX_VGA_THIS s.CRTC.reg[0x09] & 0x1f) + 1;
+          unsigned scan;
 
           for (yc=0, yti=0; yc<iHeight; yc+=Y_TILESIZE, yti++) {
             for (xc=0, xti=0; xc<iWidth; xc+=X_TILESIZE, xti++) {
-              if (GET_TILE_UPDATED (xti, yti)) {
+              if (cs_toggle || GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  y /= BX_VGA_THIS s.y_scanlines;
-                  /* 0 or 0x2000 */
-                  row_addr = (start_addr & 0xdfff) + ((y & 1) << 13);
-                  /* to the start of the line */
-                  row_addr += (320 / 4) * (y / 2);
+                  if (y > BX_VGA_THIS s.line_compare) {
+                    scan = y - BX_VGA_THIS s.line_compare - 1;
+                    row_addr = 0;
+                  } else {
+                    scan = y;
+                    row_addr = start_addr;
+                  }
+                  if (BX_VGA_THIS s.CRTC.reg[0x09] & 0x80) scan >>= 1;
+                  row_addr += (scan / max_scan) * BX_VGA_THIS s.line_offset;
                   for (c=0; c<X_TILESIZE; c++) {
                     x = xc + c;
                     BX_VGA_THIS s.tile[r * X_TILESIZE + c] =
-                      BX_VGA_THIS get_vga_pixel(x, y, row_addr, line_compare, cs_visible, BX_VGA_THIS s.memory);
+                      BX_VGA_THIS get_vga_pixel(x, y, row_addr, scan % max_scan, BX_VGA_THIS s.line_compare, cs_visible, BX_VGA_THIS s.memory);
                   }
                 }
                 SET_TILE_UPDATED(BX_VGA_THIS, xti, yti, 0);
@@ -1502,7 +1584,7 @@ void bx_vgacore_c::update(void)
                   for (c=0; c<X_TILESIZE; c++) {
                     x = xc + c;
                     BX_VGA_THIS s.tile[r * X_TILESIZE + c] =
-                      BX_VGA_THIS get_vga_pixel(x, y, row_addr, line_compare, cs_visible, BX_VGA_THIS s.memory);
+                      BX_VGA_THIS get_vga_pixel(x, y, row_addr, 0, line_compare, cs_visible, BX_VGA_THIS s.memory);
                   }
                 }
                 SET_TILE_UPDATED(BX_VGA_THIS, xti, yti, 0);
@@ -2052,7 +2134,9 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
       }
       if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
         unsigned x_tileno, y_first;
-        if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4
+        if ((BX_VGA_THIS s.graphics_ctrl.shift_reg == 0) && ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x03) != 0x03)) {
+          mark_cga_compat_dirty(offset & ~1);
+        } else if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4
           unsigned xc, yc;
 
           if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x40) == 0) {
@@ -2095,7 +2179,9 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
 
     if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
       unsigned x_tileno, y_first;
-      if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4 / 640x200x2)
+      if ((BX_VGA_THIS s.graphics_ctrl.shift_reg == 0) && ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x03) != 0x03)) {
+        mark_cga_compat_dirty(offset);
+      } else if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4)
         unsigned xc, yc;
 
         if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x40) == 0) {

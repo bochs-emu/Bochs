@@ -1883,7 +1883,7 @@ void bx_svga_cirrus_c::update(void)
           } else {
             row_addr = BX_CIRRUS_THIS s.CRTC.start_addr + (yc * pitch);
             for (xc = 0; xc < width; xc++) {
-              *(tile_ptr2++) = BX_CIRRUS_THIS get_vga_pixel(xc, yc, row_addr, 0xffff, 0, BX_CIRRUS_THIS s.memory);
+              *(tile_ptr2++) = BX_CIRRUS_THIS get_vga_pixel(xc, yc, row_addr, 0, 0xffff, 0, BX_CIRRUS_THIS s.memory);
             }
           }
           tile_ptr += info.pitch;
@@ -1904,7 +1904,7 @@ void bx_svga_cirrus_c::update(void)
                   tile_ptr2 = tile_ptr;
                   for (c=0; c<w; c++) {
                     x = xc + c;
-                    *(tile_ptr2++) = BX_CIRRUS_THIS get_vga_pixel(x, y, row_addr, 0xffff, 0, BX_CIRRUS_THIS s.memory);
+                    *(tile_ptr2++) = BX_CIRRUS_THIS get_vga_pixel(x, y, row_addr, 0, 0xffff, 0, BX_CIRRUS_THIS s.memory);
                   }
                   tile_ptr += info.pitch;
                 }
@@ -1975,7 +1975,7 @@ void bx_svga_cirrus_c::update(void)
                   row_addr = BX_CIRRUS_THIS s.CRTC.start_addr + (y * pitch);
                   for (c=0; c<w; c++) {
                     x = xc + c;
-                    colour = BX_CIRRUS_THIS get_vga_pixel(x, y, row_addr, 0xffff, 0, BX_CIRRUS_THIS s.memory);
+                    colour = BX_CIRRUS_THIS get_vga_pixel(x, y, row_addr, 0, 0xffff, 0, BX_CIRRUS_THIS s.memory);
                     colour = MAKE_COLOUR(
                       BX_CIRRUS_THIS s.pel.data[colour].red, 6, info.red_shift, info.red_mask,
                       BX_CIRRUS_THIS s.pel.data[colour].green, 6, info.green_shift, info.green_mask,
