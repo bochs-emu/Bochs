@@ -330,7 +330,7 @@ void BX_CPU_C::protected_mode_int(Bit8u vector, bool soft_int, bool push_error, 
   // if software interrupt, then gate descriptor DPL must be >= CPL,
   // else #GP(vector * 8 + 2 + EXT)
   if (soft_int && gate_descriptor.dpl < CPL) {
-    BX_ERROR(("interrupt(): soft_int && (gate.dpl < CPL)"));
+    BX_DEBUG(("interrupt(): soft_int && (gate.dpl < CPL)"));
     exception(BX_GP_EXCEPTION, vector*8 + 2);
   }
 
