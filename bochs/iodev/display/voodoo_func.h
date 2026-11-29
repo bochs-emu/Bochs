@@ -82,149 +82,150 @@ static Bit8u dither2_lookup[256*16*2];
 Bit8u voodoo_log[1 << LOG_LOOKUP_BITS];
 
 
-void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *extent, const void *extradata, int threadid) {
-	const poly_extra_data *extra = (const poly_extra_data *) extradata;
-	voodoo_state *v = extra->state;
-	stats_block *stats = &v->thread_stats[threadid];
-	DECLARE_DITHER_POINTERS;
-	Bit32s startx = extent->startx;
-	Bit32s stopx = extent->stopx;
-	Bit32s iterr, iterg, iterb, itera;
-	Bit32s iterz;
-	Bit64s iterw, iterw0 = 0, iterw1 = 0;
-	Bit64s iters0 = 0, iters1 = 0;
-	Bit64s itert0 = 0, itert1 = 0;
-	Bit16u *depth;
-	Bit16u *dest;
-	Bit32s dx, dy;
-	Bit32s scry;
-	Bit32s x;
+void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *extent, const void *extradata, int threadid)
+{
+  const poly_extra_data *extra = (const poly_extra_data *) extradata;
+  voodoo_state *v = extra->state;
+  stats_block *stats = &v->thread_stats[threadid];
+  DECLARE_DITHER_POINTERS;
+  Bit32s startx = extent->startx;
+  Bit32s stopx = extent->stopx;
+  Bit32s iterr, iterg, iterb, itera;
+  Bit32s iterz;
+  Bit64s iterw, iterw0 = 0, iterw1 = 0;
+  Bit64s iters0 = 0, iters1 = 0;
+  Bit64s itert0 = 0, itert1 = 0;
+  Bit16u *depth;
+  Bit16u *dest;
+  Bit32s dx, dy;
+  Bit32s scry;
+  Bit32s x;
 
-	Bit32u fbzcolorpath= v->reg[fbzColorPath].u;
-	Bit32u fbzmode= v->reg[fbzMode].u;
-	Bit32u alphamode= v->reg[alphaMode].u;
-	Bit32u fogmode= v->reg[fogMode].u;
-	Bit32u texmode0= (tmus==0? 0 : v->tmu[0].reg[textureMode].u);
-	Bit32u texmode1= (tmus<=1? 0 : v->tmu[1].reg[textureMode].u);
+  Bit32u fbzcolorpath= v->reg[fbzColorPath].u;
+  Bit32u fbzmode= v->reg[fbzMode].u;
+  Bit32u alphamode= v->reg[alphaMode].u;
+  Bit32u fogmode= v->reg[fogMode].u;
+  Bit32u texmode0= (tmus==0? 0 : v->tmu[0].reg[textureMode].u);
+  Bit32u texmode1= (tmus<=1? 0 : v->tmu[1].reg[textureMode].u);
 
-	/* determine the screen Y */
-	scry = y;
-	if (FBZMODE_Y_ORIGIN(fbzmode))
-		scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
+  /* determine the screen Y */
+  scry = y;
+  if (FBZMODE_Y_ORIGIN(fbzmode))
+    scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
 
-	/* compute dithering */
-	COMPUTE_DITHER_POINTERS(fbzmode, y);
+  /* compute dithering */
+  COMPUTE_DITHER_POINTERS(fbzmode, y);
 
-	/* apply clipping */
-	if (FBZMODE_ENABLE_CLIPPING(fbzmode)) {
-		Bit32s tempclip;
+  /* apply clipping */
+  if (FBZMODE_ENABLE_CLIPPING(fbzmode)) {
+    Bit32s tempclip;
 
-		/* Y clipping buys us the whole scanline */
-		if (scry < (Bit32s) ((v->reg[clipLowYHighY].u >> 16) & v->fbi.clip_mask)
-				|| scry >= (Bit32s) (v->reg[clipLowYHighY].u & v->fbi.clip_mask)) {
-			stats->pixels_in += stopx - startx;
-			stats->clip_fail += stopx - startx;
-			return;
-		}
+    /* Y clipping buys us the whole scanline */
+    if (scry < (Bit32s) ((v->reg[clipLowYHighY].u >> 16) & v->fbi.clip_mask)
+        || scry >= (Bit32s) (v->reg[clipLowYHighY].u & v->fbi.clip_mask)) {
+      stats->pixels_in += stopx - startx;
+      stats->clip_fail += stopx - startx;
+      return;
+    }
 
-		/* X clipping */
-		tempclip = (v->reg[clipLeftRight].u >> 16) & v->fbi.clip_mask;
-		if (startx < tempclip) {
-			stats->pixels_in += tempclip - startx;
-			startx = tempclip;
-		}
-		tempclip = v->reg[clipLeftRight].u & v->fbi.clip_mask;
-		if (stopx > tempclip) {
-			stats->pixels_in += stopx - tempclip;
-			stopx = tempclip;
-		}
-	}
+    /* X clipping */
+    tempclip = (v->reg[clipLeftRight].u >> 16) & v->fbi.clip_mask;
+    if (startx < tempclip) {
+      stats->pixels_in += tempclip - startx;
+      startx = tempclip;
+    }
+    tempclip = v->reg[clipLeftRight].u & v->fbi.clip_mask;
+    if (stopx > tempclip) {
+      stats->pixels_in += stopx - tempclip;
+      stopx = tempclip;
+    }
+  }
 
-	/* get pointers to the target buffer and depth buffer */
-	dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
-	depth =
-			(v->fbi.auxoffs != (Bit32u) ~0) ?
-					((Bit16u *) (v->fbi.ram + v->fbi.auxoffs)
-							+ scry * v->fbi.rowpixels) :
-					NULL;
+  /* get pointers to the target buffer and depth buffer */
+  dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
+  depth =
+      (v->fbi.auxoffs != (Bit32u) ~0) ?
+          ((Bit16u *) (v->fbi.ram + v->fbi.auxoffs)
+              + scry * v->fbi.rowpixels) :
+          NULL;
 
-	/* compute the starting parameters */
-	dx = startx - (extra->ax >> 4);
-	dy = y - (extra->ay >> 4);
-	iterr = extra->startr + dy * extra->drdy + dx * extra->drdx;
-	iterg = extra->startg + dy * extra->dgdy + dx * extra->dgdx;
-	iterb = extra->startb + dy * extra->dbdy + dx * extra->dbdx;
-	itera = extra->starta + dy * extra->dady + dx * extra->dadx;
-	iterz = extra->startz + dy * extra->dzdy + dx * extra->dzdx;
-	iterw = extra->startw + dy * extra->dwdy + dx * extra->dwdx;
-	if (tmus >= 1) {
-		iterw0 = extra->startw0 + dy * extra->dw0dy + dx * extra->dw0dx;
-		iters0 = extra->starts0 + dy * extra->ds0dy + dx * extra->ds0dx;
-		itert0 = extra->startt0 + dy * extra->dt0dy + dx * extra->dt0dx;
-	}
-	if (tmus >= 2) {
-		iterw1 = extra->startw1 + dy * extra->dw1dy + dx * extra->dw1dx;
-		iters1 = extra->starts1 + dy * extra->ds1dy + dx * extra->ds1dx;
-		itert1 = extra->startt1 + dy * extra->dt1dy + dx * extra->dt1dx;
-	}
+  /* compute the starting parameters */
+  dx = startx - (extra->ax >> 4);
+  dy = y - (extra->ay >> 4);
+  iterr = extra->startr + dy * extra->drdy + dx * extra->drdx;
+  iterg = extra->startg + dy * extra->dgdy + dx * extra->dgdx;
+  iterb = extra->startb + dy * extra->dbdy + dx * extra->dbdx;
+  itera = extra->starta + dy * extra->dady + dx * extra->dadx;
+  iterz = extra->startz + dy * extra->dzdy + dx * extra->dzdx;
+  iterw = extra->startw + dy * extra->dwdy + dx * extra->dwdx;
+  if (tmus >= 1) {
+    iterw0 = extra->startw0 + dy * extra->dw0dy + dx * extra->dw0dx;
+    iters0 = extra->starts0 + dy * extra->ds0dy + dx * extra->ds0dx;
+    itert0 = extra->startt0 + dy * extra->dt0dy + dx * extra->dt0dx;
+  }
+  if (tmus >= 2) {
+    iterw1 = extra->startw1 + dy * extra->dw1dy + dx * extra->dw1dx;
+    iters1 = extra->starts1 + dy * extra->ds1dy + dx * extra->ds1dx;
+    itert1 = extra->startt1 + dy * extra->dt1dy + dx * extra->dt1dx;
+  }
 
-	/* loop in X */
-	for (x = startx; x < stopx; x++) {
-		rgb_union iterargb = { 0 };
-		rgb_union texel = { 0 };
+  /* loop in X */
+  for (x = startx; x < stopx; x++) {
+    rgb_union iterargb = { 0 };
+    rgb_union texel = { 0 };
 
-		/* pixel pipeline part 1 handles depth testing and stippling */
-		PIXEL_PIPELINE_BEGIN(v, stats, x, y, fbzcolorpath, fbzmode,
-				iterz, iterw)
-			;
+    /* pixel pipeline part 1 handles depth testing and stippling */
+    PIXEL_PIPELINE_BEGIN(v, stats, x, y, fbzcolorpath, fbzmode,
+        iterz, iterw)
+      ;
 
-			/* run the texture pipeline on TMU1 to produce a value in texel */
-			/* note that they set LOD min to 8 to "disable" a TMU */
-			if (tmus >= 2 && v->tmu[1].lodmin < (8 << 8))
-				TEXTURE_PIPELINE(&v->tmu[1], x, dither4, texmode1, texel,
-						v->tmu[1].lookup, extra->lodbase1, iters1, itert1,
-						iterw1, texel);
+      /* run the texture pipeline on TMU1 to produce a value in texel */
+      /* note that they set LOD min to 8 to "disable" a TMU */
+      if (tmus >= 2 && v->tmu[1].lodmin < (8 << 8))
+        TEXTURE_PIPELINE(&v->tmu[1], x, dither4, texmode1, texel,
+            v->tmu[1].lookup, extra->lodbase1, iters1, itert1,
+            iterw1, texel);
 
-			/* run the texture pipeline on TMU0 to produce a final */
-			/* result in texel */
-			/* note that they set LOD min to 8 to "disable" a TMU */
-			if (tmus >= 1 && v->tmu[0].lodmin < (8 << 8)) {
-				if (v->send_config == 0)
-					TEXTURE_PIPELINE(&v->tmu[0], x, dither4, texmode0, texel,
-							v->tmu[0].lookup, extra->lodbase0, iters0, itert0,
-							iterw0, texel);
-				/* send config data to the frame buffer */
-				else
-					texel.u = v->tmu_config;
-			}
-			/* colorpath pipeline selects source colors and does blending */
-			CLAMPED_ARGB(iterr, iterg, iterb, itera, fbzcolorpath, iterargb);
-			COLORPATH_PIPELINE(v, stats, fbzcolorpath, fbzmode, alphamode,
-					texel, iterz, iterw, iterargb);
+      /* run the texture pipeline on TMU0 to produce a final */
+      /* result in texel */
+      /* note that they set LOD min to 8 to "disable" a TMU */
+      if (tmus >= 1 && v->tmu[0].lodmin < (8 << 8)) {
+        if (v->send_config == 0)
+          TEXTURE_PIPELINE(&v->tmu[0], x, dither4, texmode0, texel,
+              v->tmu[0].lookup, extra->lodbase0, iters0, itert0,
+              iterw0, texel);
+        /* send config data to the frame buffer */
+        else
+          texel.u = v->tmu_config;
+      }
+      /* colorpath pipeline selects source colors and does blending */
+      CLAMPED_ARGB(iterr, iterg, iterb, itera, fbzcolorpath, iterargb);
+      COLORPATH_PIPELINE(v, stats, fbzcolorpath, fbzmode, alphamode,
+          texel, iterz, iterw, iterargb);
 
-			/* pixel pipeline part 2 handles fog, alpha, and final output */
-			PIXEL_PIPELINE_END(v, stats, dither, dither4, dither_lookup, x,
-					dest, depth, fbzmode, fbzcolorpath, alphamode, fogmode,
-					iterz, iterw, iterargb);
+      /* pixel pipeline part 2 handles fog, alpha, and final output */
+      PIXEL_PIPELINE_END(v, stats, dither, dither4, dither_lookup, x,
+          dest, depth, fbzmode, fbzcolorpath, alphamode, fogmode,
+          iterz, iterw, iterargb);
 
-		/* update the iterated parameters */
-		iterr += extra->drdx;
-		iterg += extra->dgdx;
-		iterb += extra->dbdx;
-		itera += extra->dadx;
-		iterz += extra->dzdx;
-		iterw += extra->dwdx;
-		if (tmus >= 1) {
-			iterw0 += extra->dw0dx;
-			iters0 += extra->ds0dx;
-			itert0 += extra->dt0dx;
-		}
-		if (tmus >= 2) {
-			iterw1 += extra->dw1dx;
-			iters1 += extra->ds1dx;
-			itert1 += extra->dt1dx;
-		}
-	}
+    /* update the iterated parameters */
+    iterr += extra->drdx;
+    iterg += extra->dgdx;
+    iterb += extra->dbdx;
+    itera += extra->dadx;
+    iterz += extra->dzdx;
+    iterw += extra->dwdx;
+    if (tmus >= 1) {
+      iterw0 += extra->dw0dx;
+      iters0 += extra->ds0dx;
+      itert0 += extra->dt0dx;
+    }
+    if (tmus >= 2) {
+      iterw1 += extra->dw1dx;
+      iters1 += extra->ds1dx;
+      itert1 += extra->dt1dx;
+    }
+  }
 }
 
 /*************************************
