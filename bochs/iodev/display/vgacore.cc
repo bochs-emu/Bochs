@@ -161,6 +161,7 @@ void bx_vgacore_c::init_standard_vga(void)
   BX_VGA_THIS s.sequencer.odd_even_dis = 1; // use sequential addressing mode
 
   BX_VGA_THIS s.CRTC.max_reg = 0x18;
+  BX_VGA_THIS s.y_scanlines = 1;
   BX_VGA_THIS s.dac_shift = 2;
   BX_VGA_THIS s.last_bpp = 8;
   BX_VGA_THIS s.vclk[0] = 25175000;
@@ -385,6 +386,7 @@ void bx_vgacore_c::after_restore_state(void)
                                   BX_VGA_THIS s.pel.data[i].green << BX_VGA_THIS s.dac_shift,
                                   BX_VGA_THIS s.pel.data[i].blue  << BX_VGA_THIS s.dac_shift);
   }
+  BX_VGA_THIS update_scanline_count();
   BX_VGA_THIS calculate_retrace_timing();
   BX_VGA_THIS s.text_buffer_update = true;
   if (!BX_VGA_THIS s.vga_override) {
@@ -1166,6 +1168,7 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
             break;
           case 0x09:
             BX_VGA_THIS s.y_doublescan = ((value & 0x9f) > 0);
+            update_scanline_count();
             BX_VGA_THIS s.line_compare &= 0x1ff;
             if (BX_VGA_THIS s.CRTC.reg[0x09] & 0x40) BX_VGA_THIS s.line_compare |= 0x200;
             BX_VGA_THIS s.vga_mem_updated |= 4;
@@ -1197,6 +1200,7 @@ void bx_vgacore_c::write(Bit32u address, Bit32u value, unsigned io_len, bool no_
           case 0x14:
           case 0x17:
             // Line offset change
+            update_scanline_count();
             BX_VGA_THIS s.line_offset = BX_VGA_THIS s.CRTC.reg[0x13] << 1;
             if (BX_VGA_THIS s.CRTC.reg[0x14] & 0x40) BX_VGA_THIS s.line_offset <<= 2;
             else if ((BX_VGA_THIS s.CRTC.reg[0x17] & 0x40) == 0) BX_VGA_THIS s.line_offset <<= 1;
@@ -1304,6 +1308,33 @@ Bit8u bx_vgacore_c::palette_to_dac_index(Bit8u palette_reg_val)
   }
   DAC_regno &= BX_VGA_THIS s.pel.mask;
   return DAC_regno;
+}
+
+// scan lines per memory row in graphics modes: maximum scan line + 1, the
+// CGA compatible addressing (CRTC17 bit 0 = 0) uses the scan line bit 0 for
+// the address, doubled with CRTC09 bit 7
+void bx_vgacore_c::update_scanline_count(void)
+{
+  unsigned lines = (BX_VGA_THIS s.CRTC.reg[0x09] & 0x1f) + 1;
+
+  if (((BX_VGA_THIS s.CRTC.reg[0x17] & 0x01) == 0) && (lines > 1)) {
+    lines >>= 1;
+  }
+  if (BX_VGA_THIS s.CRTC.reg[0x09] & 0x80) {
+    lines <<= 1;
+  }
+  BX_VGA_THIS s.y_scanlines = lines;
+}
+
+// mark the tiles of the scan lines showing one memory row (graphics modes,
+// y_first = first scan line of the row)
+void bx_vgacore_c::mark_scanlines_dirty(unsigned x_tileno, unsigned y_first)
+{
+  unsigned y_last = y_first + BX_VGA_THIS s.y_scanlines - 1;
+
+  for (unsigned y_tileno = y_first / Y_TILESIZE; y_tileno <= (y_last / Y_TILESIZE); y_tileno++) {
+    SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+  }
 }
 
 bool bx_vgacore_c::skip_update(void)
@@ -1421,7 +1452,7 @@ void bx_vgacore_c::update(void)
         Bit16u line_compare;
         Bit32u row_addr;
         line_compare = BX_VGA_THIS s.line_compare;
-        if (BX_VGA_THIS s.y_doublescan) line_compare >>= 1;
+        line_compare /= BX_VGA_THIS s.y_scanlines;
 
         if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (used for CGA 640x200x2)
 
@@ -1430,7 +1461,7 @@ void bx_vgacore_c::update(void)
               if (GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  y /= BX_VGA_THIS s.y_scanlines;
                   /* 0 or 0x2000 */
                   row_addr = (start_addr & 0xdfff) + ((y & 1) << 13);
                   /* to the start of the line */
@@ -1454,7 +1485,7 @@ void bx_vgacore_c::update(void)
               if (cs_toggle || GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  y /= BX_VGA_THIS s.y_scanlines;
                   if (y > line_compare) {
                     row_addr = (y - line_compare - 1) * BX_VGA_THIS s.line_offset;
                   } else {
@@ -1485,7 +1516,7 @@ void bx_vgacore_c::update(void)
             if (GET_TILE_UPDATED (xti, yti)) {
               for (r=0; r<Y_TILESIZE; r++) {
                 y = yc + r;
-                if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                y /= BX_VGA_THIS s.y_scanlines;
                 for (c=0; c<X_TILESIZE; c++) {
 
                   x = xc + c;
@@ -1521,7 +1552,7 @@ void bx_vgacore_c::update(void)
       case 3: // FIXME: is this really the same ???
 
         line_compare = BX_VGA_THIS s.line_compare;
-        if (BX_VGA_THIS s.y_doublescan) line_compare >>= 1;
+        line_compare /= BX_VGA_THIS s.y_scanlines;
 
         if (BX_VGA_THIS s.CRTC.reg[0x14] & 0x40) { // DW set: doubleword mode
 
@@ -1538,7 +1569,7 @@ void bx_vgacore_c::update(void)
               if (GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  y /= BX_VGA_THIS s.y_scanlines;
                   // pel panning in 256 color mode: 2 steps per pixel
                   h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
                   if (y > line_compare) {
@@ -1572,7 +1603,7 @@ void bx_vgacore_c::update(void)
               if (GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  y /= BX_VGA_THIS s.y_scanlines;
                   h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
                   if (y > line_compare) {
                     row_addr = (y - line_compare - 1) * line_offset;
@@ -1611,7 +1642,7 @@ void bx_vgacore_c::update(void)
               if (GET_TILE_UPDATED (xti, yti)) {
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
-                  if (BX_VGA_THIS s.y_doublescan) y >>= 1;
+                  y /= BX_VGA_THIS s.y_scanlines;
                   row_addr = start_addr + (y * line_offset);
                   for (c=0; c<X_TILESIZE; c++) {
                     x = (xc + c) >> 1;
@@ -1921,7 +1952,7 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
     BX_VGA_THIS s.memory[offset] = value;
     BX_VGA_THIS s.vga_mem_updated |= (1 << (offset % 4));
     if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
-      unsigned x_tileno, y_tileno;
+      unsigned x_tileno, y_first;
 
       if (BX_VGA_THIS s.CRTC.reg[0x14] & 0x40) {
         start_addr <<= 2;
@@ -1930,22 +1961,14 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
         if (BX_VGA_THIS s.line_compare < BX_VGA_THIS s.vertical_display_end) {
           x_tileno = (offset % BX_VGA_THIS s.line_offset) / (X_TILESIZE / 2);
           // the lower screen starts at scanline line_compare + 1
-          if (BX_VGA_THIS s.y_doublescan) {
-            y_tileno = ((offset / BX_VGA_THIS s.line_offset) * 2 + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-          } else {
-            y_tileno = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-          }
-          SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+          y_first = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare / BX_VGA_THIS s.y_scanlines + 1) * BX_VGA_THIS s.y_scanlines;
+          mark_scanlines_dirty(x_tileno, y_first);
         }
         if (offset >= start_addr) {
           offset -= start_addr;
           x_tileno = (offset % BX_VGA_THIS s.line_offset) / (X_TILESIZE / 2);
-          if (BX_VGA_THIS s.y_doublescan) {
-            y_tileno = (offset / BX_VGA_THIS s.line_offset) / (Y_TILESIZE / 2);
-          } else {
-            y_tileno = (offset / BX_VGA_THIS s.line_offset) / Y_TILESIZE;
-          }
-          SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+          y_first = (offset / BX_VGA_THIS s.line_offset) * BX_VGA_THIS s.y_scanlines;
+          mark_scanlines_dirty(x_tileno, y_first);
         }
       }
     } else {
@@ -2218,7 +2241,7 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
         BX_VGA_THIS s.vga_mem_updated |= (4 << plane);
       }
       if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
-        unsigned x_tileno, y_tileno;
+        unsigned x_tileno, y_first;
         if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4
           unsigned xc, yc;
 
@@ -2237,12 +2260,8 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
             xc <<= 1;
           }
           x_tileno = xc / X_TILESIZE;
-          if (BX_VGA_THIS s.y_doublescan) {
-            y_tileno = yc / (Y_TILESIZE / 2);
-          } else {
-            y_tileno = yc / Y_TILESIZE;
-          }
-          SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+          y_first = yc * BX_VGA_THIS s.y_scanlines;
+          mark_scanlines_dirty(x_tileno, y_first);
         }
       } else {
         // Write to text buffer in legacy format (simplifies text update)
@@ -2265,7 +2284,7 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
       BX_VGA_THIS s.memory[(offset << 2) + 3] = new_val[3];
 
     if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
-      unsigned x_tileno, y_tileno;
+      unsigned x_tileno, y_first;
       if ((BX_VGA_THIS s.CRTC.reg[0x17] & 1) == 0) { // MAP13 (CGA 320x200x4 / 640x200x2)
         unsigned xc, yc;
 
@@ -2284,34 +2303,22 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
           xc <<= 1;
         }
         x_tileno = xc / X_TILESIZE;
-        if (BX_VGA_THIS s.y_doublescan) {
-          y_tileno = yc / (Y_TILESIZE / 2);
-        } else {
-          y_tileno = yc / Y_TILESIZE;
-        }
-        SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+        y_first = yc * BX_VGA_THIS s.y_scanlines;
+        mark_scanlines_dirty(x_tileno, y_first);
       } else if (BX_VGA_THIS s.graphics_ctrl.shift_reg == 2) {
         if (BX_VGA_THIS s.line_offset == 0) // CRTC offset register 0x13 programmed to 0
           return;
         x_tileno = (offset % BX_VGA_THIS s.line_offset) * 4 / (X_TILESIZE / 2);
         if (BX_VGA_THIS s.line_compare < BX_VGA_THIS s.vertical_display_end) {
           // the lower screen starts at scanline line_compare + 1
-          if (BX_VGA_THIS s.y_doublescan) {
-            y_tileno = ((offset / BX_VGA_THIS s.line_offset) * 2 + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-          } else {
-            y_tileno = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-          }
-          SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+          y_first = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare / BX_VGA_THIS s.y_scanlines + 1) * BX_VGA_THIS s.y_scanlines;
+          mark_scanlines_dirty(x_tileno, y_first);
         }
         if (offset >= start_addr) {
           offset -= start_addr;
           x_tileno = (offset % BX_VGA_THIS s.line_offset) * 4 / (X_TILESIZE / 2);
-          if (BX_VGA_THIS s.y_doublescan) {
-            y_tileno = (offset / BX_VGA_THIS s.line_offset) / (Y_TILESIZE / 2);
-          } else {
-            y_tileno = (offset / BX_VGA_THIS s.line_offset) / Y_TILESIZE;
-          }
-          SET_TILE_UPDATED(BX_VGA_THIS, x_tileno, y_tileno, 1);
+          y_first = (offset / BX_VGA_THIS s.line_offset) * BX_VGA_THIS s.y_scanlines;
+          mark_scanlines_dirty(x_tileno, y_first);
         }
       } else {
         if (BX_VGA_THIS s.line_offset > 0) {
@@ -2325,27 +2332,19 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
             if (!BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
               xs -= pan;
             }
-            if (BX_VGA_THIS s.y_doublescan) {
-              y_tileno = ((offset / BX_VGA_THIS s.line_offset) * 2 + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-            } else {
-              y_tileno = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare + 1) / Y_TILESIZE;
-            }
+            y_first = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare / BX_VGA_THIS s.y_scanlines + 1) * BX_VGA_THIS s.y_scanlines;
             if ((xs + pxwidth) > 0) {
-              SET_TILE_UPDATED(BX_VGA_THIS, (xs < 0) ? 0 : ((unsigned)xs / X_TILESIZE), y_tileno, 1);
-              SET_TILE_UPDATED(BX_VGA_THIS, (unsigned)(xs + pxwidth - 1) / X_TILESIZE, y_tileno, 1);
+              mark_scanlines_dirty((xs < 0) ? 0 : ((unsigned)xs / X_TILESIZE), y_first);
+              mark_scanlines_dirty((unsigned)(xs + pxwidth - 1) / X_TILESIZE, y_first);
             }
           }
           if (offset >= start_addr) {
             offset -= start_addr;
             xs = (offset % BX_VGA_THIS s.line_offset) * pxwidth - pan;
-            if (BX_VGA_THIS s.y_doublescan) {
-              y_tileno = (offset / BX_VGA_THIS s.line_offset) / (Y_TILESIZE / 2);
-            } else {
-              y_tileno = (offset / BX_VGA_THIS s.line_offset) / Y_TILESIZE;
-            }
+            y_first = (offset / BX_VGA_THIS s.line_offset) * BX_VGA_THIS s.y_scanlines;
             if ((xs + pxwidth) > 0) {
-              SET_TILE_UPDATED(BX_VGA_THIS, (xs < 0) ? 0 : ((unsigned)xs / X_TILESIZE), y_tileno, 1);
-              SET_TILE_UPDATED(BX_VGA_THIS, (unsigned)(xs + pxwidth - 1) / X_TILESIZE, y_tileno, 1);
+              mark_scanlines_dirty((xs < 0) ? 0 : ((unsigned)xs / X_TILESIZE), y_first);
+              mark_scanlines_dirty((unsigned)(xs + pxwidth - 1) / X_TILESIZE, y_first);
             }
           }
         }

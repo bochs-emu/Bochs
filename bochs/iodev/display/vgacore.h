@@ -131,6 +131,8 @@ protected:
   Bit8u palette_to_dac_index(Bit8u palette_reg_val);
   virtual void update(void);
   void determine_screen_dimensions(unsigned *piHeight, unsigned *piWidth);
+  void mark_scanlines_dirty(unsigned x_tileno, unsigned y_first);
+  void update_scanline_count(void);
   void calculate_retrace_timing(void);
   bool skip_update(void);
   void update_charmap(void);
@@ -251,6 +253,7 @@ protected:
     Bit16u charmap_address2;
     bool x_dotclockdiv2;
     bool y_doublescan;
+    Bit8u y_scanlines;     // scan lines per memory row in graphics modes
     // h/v retrace timing
     Bit32u vclk[4];
     Bit32u htotal_usec;
