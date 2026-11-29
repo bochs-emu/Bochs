@@ -40,7 +40,6 @@
 #define GEFORCE_SUBCHANNEL_COUNT 8
 #define GEFORCE_CACHE1_SIZE 64
 #define GEFORCE_VS_PROGRAM_SIZE 544
-#define GEFORCE_PS_CACHE_SIZE 4096
 
 #define GEFORCE_CLASS_COUNT 0x10000
 #define GEFORCE_METHOD_COUNT 0x800
@@ -386,7 +385,8 @@ struct gf_channel
   Bit32u d3d_scissor_y;
   Bit32u d3d_scissor_height;
   Bit32u d3d_shader_program_size;
-  gf_ps_insn d3d_shader_program[GEFORCE_PS_CACHE_SIZE];
+  gf_ps_insn* d3d_shader_program_cache;
+  Bit32u d3d_shader_program_address;
   float d3d_specular_params[6];
   float d3d_specular_power;
   float d3d_scene_ambient_color[4];
@@ -824,6 +824,7 @@ private:
     gf_texture* tex, float coords_in[3], float lodf, float color[4]);
   BX_GEFORCE_SMF void d3d_vertex_shader(gf_channel* ch, float in[16][4], float out[16][4]);
   BX_GEFORCE_SMF void d3d_register_combiners(gf_channel* ch, float regs[16][4], float out[4]);
+  BX_GEFORCE_SMF void d3d_rebuild_pixel_shader_cache(gf_channel* ch);
   BX_GEFORCE_SMF void d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
     bool discard[4], float tmp_regs16[4][64][4], float tmp_regs32[4][64][4]);
   BX_GEFORCE_SMF void d3d_triangle(gf_channel* ch, Bit32u base);
