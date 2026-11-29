@@ -2188,6 +2188,13 @@ do                                                        \
       dither_lookup = &dither2_lookup[(YY & 3) << 11];    \
     }                                                     \
   }                                                       \
+  else                                                    \
+  {                                                       \
+    /* LOD / fog dither and alpha dither subtract use */  \
+    /* the 4x4 matrix also without color dithering */     \
+    dither4 = &dither_matrix_4x4[((YY) & 3) * 4];         \
+    dither = dither4;                                     \
+  }                                                       \
 }                                                         \
 while (0)
 

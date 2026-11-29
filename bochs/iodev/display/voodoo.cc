@@ -800,7 +800,10 @@ void bx_voodoo_base_c::vertical_timer(void)
     bx_set_sem(&fifo_wakeup);
   }
 
-  if (v->fbi.vblank_swap_pending) {
+  /* count the retraces since the last swap (swap interval, swap history) */
+  if (v->fbi.vblank_count < 255)
+    v->fbi.vblank_count++;
+  if (v->fbi.vblank_swap_pending && (v->fbi.vblank_count >= v->fbi.vblank_swap)) {
     swap_buffers(v);
     // the FIFO thread stopped processing until this swap
     bx_set_sem(&fifo_wakeup);
@@ -1087,10 +1090,16 @@ bool bx_voodoo_1_2_c::update_timing(void)
   if (((v->reg[fbiInit1].u >> 20) & 3) == 1) { // VCLK div 2
     hfreq /= 2;
   }
+  if ((vtotal <= 0) || (hfreq <= 0.0f)) {
+    // video timing or pixel clock not programmed (yet)
+    return 0;
+  }
   v->vertfreq = hfreq / (float)vtotal;
   s.vdraw.vfreq_update = (v->vertfreq != old_vertfreq);
   s.vdraw.htotal_usec = (unsigned)(1000000.0 / hfreq);
   s.vdraw.vtotal_usec = (unsigned)(1000000.0 / v->vertfreq);
+  if (s.vdraw.vtotal_usec == 0)
+    s.vdraw.vtotal_usec = 1;
   s.vdraw.htime_to_pixel = (double)htotal / (1000000.0 / hfreq);
   s.vdraw.hsync_usec = s.vdraw.htotal_usec * hsync / htotal;
   s.vdraw.vsync_usec = vsync * s.vdraw.htotal_usec;
