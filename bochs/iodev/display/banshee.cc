@@ -368,6 +368,8 @@ void bx_banshee_c::after_restore_state(void)
     v->tmu[i].ncc[1].dirty = 1;
   }
   bx_pci_device_c::after_restore_pci_state();
+  // derived 2D engine state (host pointers) is not saved
+  blt_update_rop_state();
   if ((v->banshee.io[io_vidProcCfg] & 0x01) && (theVoodooVga != NULL)) {
     v->fbi.clut_dirty = 1;
     v->banshee.needs_update_mode = true;
@@ -2018,7 +2020,6 @@ void bx_banshee_c::blt_reg_write(Bit8u reg, Bit32u value)
 void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
 {
   Bit8u old_cmd;
-  Bit8u colorkey_en = BLT.reg[blt_commandExtra] & 3;
 
   if (reg < 0x20) {
     BLT.reg[reg] = value;
@@ -2154,27 +2155,7 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       BLT.rop[1] = BLT.reg[blt_rop] & 0xff;
       BLT.rop[2] = (BLT.reg[blt_rop] >> 8) & 0xff;
       BLT.rop[3] = (BLT.reg[blt_rop] >> 16) & 0xff;
-      BLT.pattern_blt = (BLT.rop_flags[BLT.rop[0]] & BX_ROP_PATTERN);
-      if (colorkey_en & 1) {
-        BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[2]] & BX_ROP_PATTERN);
-      }
-      if (colorkey_en & 2) {
-        BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[1]] & BX_ROP_PATTERN);
-      }
-      if (colorkey_en == 3) {
-        BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[3]] & BX_ROP_PATTERN);
-      }
-      if (BLT.x_dir) {
-        BLT.rop_fn[0] = BLT.rop_handler[1][BLT.rop[0]];
-        BLT.rop_fn[1] = BLT.rop_handler[1][BLT.rop[1]];
-        BLT.rop_fn[2] = BLT.rop_handler[1][BLT.rop[2]];
-        BLT.rop_fn[3] = BLT.rop_handler[1][BLT.rop[3]];
-      } else {
-        BLT.rop_fn[0] = BLT.rop_handler[0][BLT.rop[0]];
-        BLT.rop_fn[1] = BLT.rop_handler[0][BLT.rop[1]];
-        BLT.rop_fn[2] = BLT.rop_handler[0][BLT.rop[2]];
-        BLT.rop_fn[3] = BLT.rop_handler[0][BLT.rop[3]];
-      }
+      blt_update_rop_state();
       if (BLT.lamem != NULL) {
         BX_ERROR(("Writing new command while another one is still pending"));
         delete [] BLT.lamem;
@@ -2240,6 +2221,21 @@ void bx_banshee_c::blt_launch_area_setup()
         src_w = BLT.src_w;
         src_h = BLT.src_h;
       }
+      // the size of the launch area data is based on these parameters,
+      // blt_execute() checks that they did not change until the last word
+      BLT.h2s_w = src_w;
+      BLT.h2s_h = src_h;
+      BLT.h2s_src_fmt = BLT.src_fmt;
+      BLT.h2s_src_format = BLT.reg[blt_srcFormat];
+      if ((src_w == 0) || (src_h == 0)) {
+        BX_ERROR(("launchArea setup: empty host-to-screen BLT ignored"));
+        break;
+      }
+      if ((BLT.src_fmt != 0) && (BLT.src_fmt != 1) &&
+          ((BLT.src_fmt < 3) || (BLT.src_fmt > 5))) {
+        BX_ERROR(("Source format %d not handled yet", BLT.src_fmt));
+        break;
+      }
       pxpack = (BLT.reg[blt_srcFormat] >> 22) & 3;
       if (BLT.src_fmt == 0) {
         BLT.h2s_pxstart = BLT.reg[blt_srcXY] & 0x1f;
@@ -2248,10 +2244,8 @@ void bx_banshee_c::blt_launch_area_setup()
         BLT.h2s_pxstart = BLT.reg[blt_srcXY] & 0x03;
         if (BLT.src_fmt == 1) {
           pxsize = 1;
-        } else if ((BLT.src_fmt >= 3) && (BLT.src_fmt <= 5))  {
-          pxsize = BLT.src_fmt - 1;
         } else {
-          BX_ERROR(("Source format %d not handled yet", BLT.src_fmt));
+          pxsize = BLT.src_fmt - 1;
         }
         pbytes = src_w * pxsize + BLT.h2s_pxstart;
       }
@@ -2286,6 +2280,11 @@ void bx_banshee_c::blt_launch_area_setup()
       }
       if (pxpack != 0) {
         BLT.lacnt = (BLT.h2s_pitch * src_h + 3) >> 2;
+      }
+      if ((BLT.lacnt * 4) > (v->fbi.mask + 1)) {
+        BX_ERROR(("launchArea setup: host-to-screen BLT larger than the frame buffer ignored"));
+        BLT.lacnt = 0;
+        break;
       }
       BLT.lamem = new Bit8u[BLT.lacnt * 4];
       break;
@@ -2340,6 +2339,24 @@ void bx_banshee_c::blt_launch_area_write(Bit32u value)
   }
 }
 
+// the host-to-screen BLT functions read the launch area data with the
+// size, source format and packing of the current registers, these must
+// be the ones used to compute the size of the data in blt_launch_area_setup()
+bool bx_banshee_c::blt_h2s_params_unchanged()
+{
+  Bit16u w = (BLT.cmd == 3) ? BLT.dst_w : BLT.src_w;
+  Bit16u h = (BLT.cmd == 3) ? BLT.dst_h : BLT.src_h;
+  Bit8u pxstart;
+
+  if (BLT.src_fmt == 0) {
+    pxstart = BLT.reg[blt_srcXY] & 0x1f;
+  } else {
+    pxstart = BLT.reg[blt_srcXY] & 0x03;
+  }
+  return ((w == BLT.h2s_w) && (h == BLT.h2s_h) && (BLT.src_fmt == BLT.h2s_src_fmt) &&
+          (BLT.reg[blt_srcFormat] == BLT.h2s_src_format) && (pxstart == BLT.h2s_pxstart));
+}
+
 void bx_banshee_c::blt_execute()
 {
   Bit16u x, y;
@@ -2368,7 +2385,9 @@ void bx_banshee_c::blt_execute()
       break;
     case 3:
     case 4:
-      if (BLT.cmd == 3) {
+      if (!blt_h2s_params_unchanged()) {
+        BX_ERROR(("host-to-screen BLT parameters changed after the first launch area write, BLT skipped"));
+      } else if (BLT.cmd == 3) {
         BLT.busy = 1;
         if (BLT.pattern_blt) {
           blt_host_to_screen_pattern();
@@ -2451,6 +2470,26 @@ void bx_banshee_c::blt_execute()
       break;
     default:
       BX_ERROR(("Unknown BitBlt command"));
+  }
+}
+
+// pattern flag and ROP handlers for the current command and ROPs
+void bx_banshee_c::blt_update_rop_state()
+{
+  Bit8u colorkey_en = BLT.reg[blt_commandExtra] & 3;
+
+  BLT.pattern_blt = (BLT.rop_flags[BLT.rop[0]] & BX_ROP_PATTERN);
+  if (colorkey_en & 1) {
+    BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[2]] & BX_ROP_PATTERN);
+  }
+  if (colorkey_en & 2) {
+    BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[1]] & BX_ROP_PATTERN);
+  }
+  if (colorkey_en == 3) {
+    BLT.pattern_blt |= (BLT.rop_flags[BLT.rop[3]] & BX_ROP_PATTERN);
+  }
+  for (int i = 0; i < 4; i++) {
+    BLT.rop_fn[i] = BLT.rop_handler[BLT.x_dir ? 1 : 0][BLT.rop[i]];
   }
 }
 
@@ -4119,6 +4158,8 @@ void bx_voodoo_vga_c::banshee_update_mode(void)
     return;
   }
   v->banshee.half_mode = (v->banshee.io[io_vidProcCfg] >> 4) & 1;
+  // start from the programmed width, the doubling below must not accumulate
+  v->fbi.width = v->banshee.io[io_vidScreenSize] & 0xfff;
   if (v->banshee.half_mode && (v->fbi.height > v->fbi.width)) {
     v->fbi.width <<= 1;
     v->banshee.double_width = true;

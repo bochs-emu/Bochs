@@ -1732,6 +1732,10 @@ struct _banshee_info
     Bit16u clipy1[2];
     Bit16u h2s_pitch;
     Bit8u  h2s_pxstart;
+    Bit16u h2s_w;
+    Bit16u h2s_h;
+    Bit8u  h2s_src_fmt;
+    Bit32u h2s_src_format;
     bool   pgn_init;
     Bit32u pgn_val;
     Bit16u pgn_l0x;

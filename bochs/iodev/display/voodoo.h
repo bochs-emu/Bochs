@@ -163,6 +163,7 @@ private:
 
   Bit32u agp_reg_read(Bit8u reg);
   void   agp_reg_write(Bit8u reg, Bit32u value);
+  bool   blt_h2s_params_unchanged(void);
 
   void   blt_launch_area_setup(void);
   void   blt_launch_area_write(Bit32u value);
@@ -191,6 +192,7 @@ private:
 
   bx_ddc_c ddc;
   bool     is_agp;
+  void   blt_update_rop_state(void);
 };
 
 class bx_voodoo_vga_c : public bx_vgacore_c {
