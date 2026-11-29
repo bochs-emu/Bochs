@@ -1,6 +1,6 @@
 Changes after Bochs 3.1 release:
 
-(up to date with commits done till 28 Nov 2026)
+(up to date with commits done till 29 Nov 2026)
 
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
@@ -113,10 +113,18 @@ Changes after Bochs 3.1 release:
     - VBE: virtual width smaller than the X resolution is rejected (host heap over-read), fixed virtual height truncation
     - Text modes with more than 255 rows are rejected instead of being passed to the display library
     - Screen is redrawn on VBE enable / disable (stale screen content after a mode switch)
-    - Fixed screen update below the split line in mode 13h (stale data in the lower screen part)
+    - Fixed screen update below the split line in mode 13h and mode X and with pel panning (stale screen content)
+    - Implemented CGA / Hercules compatible addressing (CRTC17 bits 0/1 clear) in the 16 color modes: the row scan
+      counter replaces memory address bit 13/14, the offset register and line compare are honored (was handled as
+      CGA mode 6 only; garbled level intro animations in the DOS game Prehistorik 2) (#166)
+    - Graphics modes use the CRTC09 scan line count (tweaked modes like 160x100 / 320x100), pel panning works in
+      256 color modes, PEL mask and Color Select register are applied in all modes
   - Voodoo
     - Fixed crash when the screen is redrawn (e.g. by the debugger) before a display mode is set (#666)
     - Voodoo2: memory FIFO works after restoring a saved state (all writes were dropped)
+    - Synchronized buffer swaps no longer block the emulation waiting for the vertical retrace and honor the
+      swap interval, queued FIFO writes keep their order with direct register, LFB and texture accesses
+    - Triangles are clipped to the frame buffer (faster rendering of off-screen geometry)
   - Banshee
     - Fixed clip window for bottom-to-top 2D BLTs
     - Y direction bit is applied only to screen-to-screen and host-to-screen BLTs (not to fills, lines and polygons)
@@ -131,12 +139,13 @@ Changes after Bochs 3.1 release:
     - Fixed 24 bpp pattern BitBLT with the pattern supplied by the CPU
     - BitBLT operations that are not implemented or have no source data terminate (guest hang waiting for BLT busy bit)
     - Hardware cursor is scaled in double width and doublescan modes
+    - Fixed image corruption when moving windows in Windows 3.11 with the CL-GD5446 SVGA driver (#364)
   - Display adapters (VGA, Cirrus, Voodoo, Banshee, GeForce)
     - Fixed many guest-triggerable host memory corruptions, crashes and hangs (out of bounds BitBLT, video memory
       latch and GeForce command / shader state accesses, division by zero, endless loops on huge sizes)
     - Save/restore: the DDC, VBE, CRTC start address, Voodoo FIFO / DAC / blitter and Banshee polygon state is
-      saved, texture lookup tables are rebuilt after restore, a 4 bpp VBE mode no longer PANICs on restore
-      and the Cirrus palette uses the right DAC width after restore
+      saved, texture lookup tables are rebuilt after restore, a 4 bpp VBE mode no longer PANICs on restore,
+      the Cirrus palette uses the right DAC width after restore and an unfinished Cirrus CPU-to-video BitBLT is saved
   - GeForce
     - Continue to improve GeForce model
       - #846: Add volume texture support
@@ -239,6 +248,8 @@ Changes after Bochs 3.1 release:
     - Busmouse: motion is no longer lost while the counters are held
     - 8042 keyboard controller timer runs only while there is pending work (performance)
     - 8042 raises IRQ1/IRQ12 as soon as the output buffer is loaded (Win98: glitchy mouse and false right-clicks after restart) (#154)
+    - PS/2 mouse: Reset, Disable and Set Defaults discard the queued movement data (Win98 boot hang after restart
+      when the mouse was moved) (#154)
   - USB
     - Fixed USB SCSI disk seek truncated to int (USB disks larger than 2GB failed past 2GB)
     - USB HID: deactivate the idle timer before unregistering it (PANIC on exit after guest set HID idle rate)
@@ -364,9 +375,10 @@ Changes after Bochs 3.1 release:
     and was not properly checked for overlap with the system BIOS
   - Fixed PANIC "System BIOS must end at 0xfffff" when system BIOS address is specified explicitly
     in 'romimage' option (e.g. address=0xfffe0000) and Bochs compiled with 64-bit physical address support
-  - rombios32: do not write IA32_FEATURE_CONTROL MSR when it is already locked (fixed guest triple fault and
-    reset on every restart) (#954)
+  - rombios32: do not write IA32_FEATURE_CONTROL MSR when it is already locked (fixed guest triple fault and reset on every restart) (#954)
   - rombios: PCI BIOS function B10Eh reads the route buffer pointer from the right offset (Windows 2000 Setup hang) (#982)
+  - rombios: INT 15h C2 PS/2 mouse services drain the 8042 output buffer before reading the command byte (keyboard and
+    mouse dead in Win9x after restart, PANIC "Mouse status returned 38" under DOS) (#154)
 
 - Misc
   - bximage: faster image convert/resize, read or write errors abort the conversion (unreadable sectors became zero),
