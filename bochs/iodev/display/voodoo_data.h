@@ -1849,6 +1849,9 @@ extern bx_thread_sem_t fifo_not_full;
 #define FIFO_WR_FBI_16L (4U << 29)
 #define FIFO_WR_FBI_16H (5U << 29)
 
+extern voodoo_state *v;
+void swap_buffers(voodoo_state *v);
+
 BX_CPP_INLINE void fifo_reset(fifo_state *f)
 {
   BX_LOCK(fifo_mutex);
@@ -1887,7 +1890,14 @@ BX_CPP_INLINE void fifo_add(fifo_state *f, Bit32u offset, Bit32u data)
 {
   Bit32s next_in;
 
-  if (fifo_full(f)) {
+  while (fifo_full(f)) {
+    if (v->fbi.vblank_swap_pending) {
+      /* the FIFO thread waits for the vertical retrace, which cannot */
+      /* happen while the CPU thread waits here: swap now */
+      BX_UNLOCK(fifo_mutex);
+      swap_buffers(v);
+      BX_LOCK(fifo_mutex);
+    }
     bx_set_sem(&fifo_wakeup);
     BX_UNLOCK(fifo_mutex);
     bx_wait_sem(&fifo_not_full);

@@ -222,6 +222,10 @@ BX_THREAD_FUNC(fifo_thread, indata)
       if (!voodoo_keep_alive) break;
       BX_LOCK(fifo_mutex);
       while (voodoo_keep_alive) {
+        if (v->fbi.vblank_swap_pending) {
+          // wait for the swap at the vertical retrace (vertical_timer)
+          break;
+        }
         if (!fifo_empty(&v->fbi.fifo)) {
           fifo = &v->fbi.fifo;
         } else if (!fifo_empty(&v->pci.fifo)) {
@@ -230,6 +234,7 @@ BX_THREAD_FUNC(fifo_thread, indata)
           break;
         }
         type = fifo_remove(fifo, &offset, &data);
+        fifo_thread_busy = 1;
         BX_UNLOCK(fifo_mutex);
         switch (type) {
           case FIFO_WR_REG:
@@ -241,7 +246,8 @@ BX_THREAD_FUNC(fifo_thread, indata)
             if ((regnum == triangleCMD) || (regnum == ftriangleCMD) || (regnum == nopCMD) ||
                 (regnum == fastfillCMD) || (regnum == swapbufferCMD)) {
               BX_LOCK(fifo_mutex);
-              v->pci.op_pending--;
+              if (v->pci.op_pending > 0)
+                v->pci.op_pending--;
               BX_UNLOCK(fifo_mutex);
             }
             break;
@@ -259,12 +265,18 @@ BX_THREAD_FUNC(fifo_thread, indata)
             break;
         }
         BX_LOCK(fifo_mutex);
+        fifo_thread_busy = 0;
       }
-      v->pci.op_pending = 0;
+      if (fifo_empty(&v->pci.fifo) && fifo_empty(&v->fbi.fifo)) {
+        v->pci.op_pending = 0;
+      }
+      // wake up a CPU thread waiting in fifo_drain()
+      bx_set_sem(&fifo_not_full);
       BX_UNLOCK(fifo_mutex);
       for (int i = 0; i < 2; i++) {
         if (v->fbi.cmdfifo[i].enabled) {
-          while (v->fbi.cmdfifo[i].enabled && v->fbi.cmdfifo[i].cmd_ready) {
+          while (v->fbi.cmdfifo[i].enabled && v->fbi.cmdfifo[i].cmd_ready &&
+                 !v->fbi.vblank_swap_pending) {
             BX_LOCK(cmdfifo_mutex);
             cmdfifo_process(&v->fbi.cmdfifo[i]);
             BX_UNLOCK(cmdfifo_mutex);
@@ -295,7 +307,6 @@ bx_voodoo_base_c::~bx_voodoo_base_c()
     v->vtimer_running = 0;
     bx_set_sem(&fifo_wakeup);
     bx_set_sem(&fifo_not_full);
-    bx_set_sem(&vertical_sem);
     BX_THREAD_JOIN(fifo_thread_var);
     BX_FINI_MUTEX(fifo_mutex);
     BX_FINI_MUTEX(render_mutex);
@@ -305,7 +316,6 @@ bx_voodoo_base_c::~bx_voodoo_base_c()
     }
     bx_destroy_sem(&fifo_wakeup);
     bx_destroy_sem(&fifo_not_full);
-    bx_destroy_sem(&vertical_sem);
   }
   if (s.vga_tile_updated != NULL) {
     delete [] s.vga_tile_updated;
@@ -583,7 +593,6 @@ void bx_voodoo_base_c::start_fifo_thread(void)
   bx_create_sem(&fifo_not_full);
   bx_set_sem(&fifo_not_full);
   BX_THREAD_CREATE(fifo_thread, this, fifo_thread_var);
-  bx_create_sem(&vertical_sem);
 }
 
 void bx_voodoo_base_c::refresh_display(bool redraw)
@@ -793,7 +802,8 @@ void bx_voodoo_base_c::vertical_timer(void)
 
   if (v->fbi.vblank_swap_pending) {
     swap_buffers(v);
-    bx_set_sem(&vertical_sem);
+    // the FIFO thread stopped processing until this swap
+    bx_set_sem(&fifo_wakeup);
   }
 
   if (v->fbi.video_changed || v->fbi.clut_dirty) {
@@ -1028,7 +1038,9 @@ void bx_voodoo_1_2_c::mode_change_timer()
     bx_virt_timer.deactivate_timer(s.vertical_timer_id);
     v->vtimer_running = 0;
     if (v->fbi.vblank_swap_pending) {
-      bx_set_sem(&vertical_sem);
+      // no more vertical retrace: swap now
+      swap_buffers(v);
+      bx_set_sem(&fifo_wakeup);
     }
     DEV_vga_set_override(0, NULL);
     s.vdraw.override_on = 0;
@@ -1087,7 +1099,11 @@ bool bx_voodoo_1_2_c::update_timing(void)
     s.vdraw.width = v->fbi.width;
     s.vdraw.height = v->fbi.height;
     bx_gui->dimension_update_common(v->fbi.width, v->fbi.height, 0, 0, 16);
-    v->fbi.vblank_swap_pending = 0;
+    if (v->fbi.vblank_swap_pending) {
+      // do not lose the swap the FIFO thread is waiting for
+      swap_buffers(v);
+      bx_set_sem(&fifo_wakeup);
+    }
     vertical_timer_handler(this);
   }
   v->fbi.swaps_pending = 0;
@@ -1159,10 +1175,11 @@ void bx_voodoo_1_2_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io
       case 0x42:
       case 0x43:
         if (((address+i) == 0x40) && ((value8 ^ oldval) & 0x02)) {
-          v->pci.fifo.enabled = ((value8 & 0x02) > 0);
-          if (!v->pci.fifo.enabled && !fifo_empty(&v->pci.fifo)) {
-            bx_set_sem(&fifo_wakeup);
+          if ((value8 & 0x02) == 0) {
+            // writes are processed directly from now on, finish the queued ones
+            fifo_drain();
           }
+          v->pci.fifo.enabled = ((value8 & 0x02) > 0);
           BX_DEBUG(("PCI FIFO now %sabled", v->pci.fifo.enabled ? "en":"dis"));
         }
         if (((address+i) == 0x41) && (s.model == VOODOO_2)) {

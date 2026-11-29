@@ -72,7 +72,7 @@ BX_MUTEX(blt_mutex);
 BX_MUTEX(fifo_mutex);
 bx_thread_sem_t fifo_wakeup;
 bx_thread_sem_t fifo_not_full;
-static bx_thread_sem_t vertical_sem;
+bool fifo_thread_busy = 0;
 
 /* fast dither lookup */
 static Bit8u dither4_lookup[256*16*2];
@@ -1161,15 +1161,14 @@ Bit32s swapbuffer(voodoo_state *v, Bit32u data)
   v->fbi.vblank_dont_swap = (data >> 9) & 1;
 
   /* if we're not syncing to the retrace, process the command immediately */
-  if (!(data & 1))
+  /* (also if no vertical retrace timer is running) */
+  if (!(data & 1) || !v->vtimer_running)
   {
     swap_buffers(v);
     return 0;
-  } else {
-    if (v->vtimer_running) {
-      bx_wait_sem(&vertical_sem);
-    }
   }
+  /* the swap is done by the vertical retrace timer, the FIFO thread does */
+  /* not process further commands while vblank_swap_pending is set */
 
   /* determine how many cycles to wait; we deliberately overshoot here because */
   /* the final count gets updated on the VBLANK */
@@ -3253,6 +3252,25 @@ void cmdfifo_process(cmdfifo_info *f)
 }
 
 
+/* wait until the FIFO thread has processed all queued writes */
+/* (CPU thread only) */
+void fifo_drain(void)
+{
+  BX_LOCK(fifo_mutex);
+  while (!fifo_empty(&v->pci.fifo) || !fifo_empty(&v->fbi.fifo) || fifo_thread_busy) {
+    if (v->fbi.vblank_swap_pending) {
+      BX_UNLOCK(fifo_mutex);
+      swap_buffers(v);
+      BX_LOCK(fifo_mutex);
+    }
+    bx_set_sem(&fifo_wakeup);
+    BX_UNLOCK(fifo_mutex);
+    bx_wait_sem(&fifo_not_full);
+    BX_LOCK(fifo_mutex);
+  }
+  BX_UNLOCK(fifo_mutex);
+}
+
 #define FBI_TRICK 1
 #if FBI_TRICK
 bool fifo_add_fbi(Bit32u type_offset, Bit32u data)
@@ -3270,7 +3288,8 @@ bool fifo_add_fbi(Bit32u type_offset, Bit32u data)
   return ret;
 }
 
-bool fifo_add_common(Bit32u type_offset, Bit32u data)
+/* cmd: the write is a command (counted in op_pending) */
+bool fifo_add_common(Bit32u type_offset, Bit32u data, bool cmd = 0, bool swap = 0)
 {
   bool ret = 0;
 
@@ -3286,6 +3305,13 @@ bool fifo_add_common(Bit32u type_offset, Bit32u data)
     ret = 1;
     if ((fifo_space(&v->pci.fifo)/2) <= 16)
       bx_set_sem(&fifo_wakeup);
+  }
+  if (ret && cmd) {
+    v->pci.op_pending++;
+    if (swap) {
+      v->fbi.swaps_pending++;
+    }
+    bx_set_sem(&fifo_wakeup);
   }
   BX_UNLOCK(fifo_mutex);
   return ret;
@@ -3338,7 +3364,9 @@ void register_w_common(Bit32u offset, Bit32u data)
       if (v->regaccess[regnum] & REGISTER_WRITETHRU) {
         BX_DEBUG(("Writing to register %s in CMDFIFO mode", v->regnames[regnum]));
       } else if (regnum == swapbufferCMD) {
+        BX_LOCK(fifo_mutex);
         v->fbi.swaps_pending++;
+        BX_UNLOCK(fifo_mutex);
         return;
       } else {
         BX_DEBUG(("Invalid attempt to write %s in CMDFIFO mode", v->regnames[regnum]));
@@ -3487,7 +3515,9 @@ void register_w_common(Bit32u offset, Bit32u data)
         }
         v->reg[regnum].u = data;
       } else if (v->type >= VOODOO_BANSHEE) {
+        BX_LOCK(fifo_mutex);
         v->fbi.swaps_pending++;
+        BX_UNLOCK(fifo_mutex);
       }
       break;
 
@@ -3563,18 +3593,11 @@ void register_w_common(Bit32u offset, Bit32u data)
       break;
 
     default:
-      if (fifo_add_common(FIFO_WR_REG | offset, data)) {
-        BX_LOCK(fifo_mutex);
-        if ((regnum == triangleCMD) || (regnum == ftriangleCMD) || (regnum == nopCMD) ||
-            (regnum == fastfillCMD) || (regnum == swapbufferCMD)) {
-          v->pci.op_pending++;
-          if (regnum == swapbufferCMD) {
-            v->fbi.swaps_pending++;
-          }
-          bx_set_sem(&fifo_wakeup);
-        }
-        BX_UNLOCK(fifo_mutex);
-      } else {
+      if (!fifo_add_common(FIFO_WR_REG | offset, data,
+                           (regnum == triangleCMD) || (regnum == ftriangleCMD) ||
+                           (regnum == nopCMD) || (regnum == fastfillCMD) ||
+                           (regnum == swapbufferCMD), regnum == swapbufferCMD)) {
+        fifo_drain();
         register_w(offset, data, 0);
       }
   }
@@ -3801,10 +3824,15 @@ void voodoo_w(Bit32u offset, Bit32u data, Bit32u mask)
 {
   Bit32u type;
 
-  if ((offset & (0xc00000/4)) == 0)
+  if ((offset & (0xc00000/4)) == 0) {
+    /* registers handled outside of the FIFO change state used by queued */
+    /* writes, process these first */
+    if (!(v->regaccess[offset & 0xff] & REGISTER_FIFO))
+      fifo_drain();
     register_w_common(offset, data);
-  else if (offset & (0x800000/4)) {
+  } else if (offset & (0x800000/4)) {
     if (!fifo_add_common(FIFO_WR_TEX | offset, data)) {
+      fifo_drain();
       texture_w(offset, data);
     }
   } else {
@@ -3820,6 +3848,8 @@ void voodoo_w(Bit32u offset, Bit32u data, Bit32u mask)
 #else
     if (!fifo_add_common(type | offset, data)) {
 #endif
+      /* queued writes must not be overtaken */
+      fifo_drain();
       lfb_w(offset, data, mask);
     }
   }
@@ -3827,6 +3857,10 @@ void voodoo_w(Bit32u offset, Bit32u data, Bit32u mask)
 
 Bit32u voodoo_r(Bit32u offset)
 {
+  /* the result must include all queued writes (the status register */
+  /* reports the FIFO state itself) */
+  if ((offset & 0xff) != status)
+    fifo_drain();
   if (!(offset & (0xc00000/4)))
     return register_r(offset);
   else
