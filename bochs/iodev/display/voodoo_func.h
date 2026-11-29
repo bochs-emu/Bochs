@@ -82,6 +82,21 @@ static Bit8u dither2_lookup[256*16*2];
 Bit8u voodoo_log[1 << LOG_LOOKUP_BITS];
 
 
+/* number of pixels of row scry that are inside the frame buffer for a */
+/* 16-bit buffer starting at byte offset bufoffs (0 if the row is outside) */
+Bit32s buffer_row_pixels(voodoo_state *v, Bit32u bufoffs, Bit32s scry)
+{
+  Bit64s rowstart, left;
+
+  if (scry < 0)
+    return 0;
+  rowstart = (Bit64s)bufoffs + (Bit64s)scry * v->fbi.rowpixels * 2;
+  left = (Bit64s)v->fbi.mask + 1 - rowstart;
+  if (left <= 0)
+    return 0;
+  return (Bit32s)MIN((Bit64s)v->fbi.rowpixels, left / 2);
+}
+
 void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *extent, const void *extradata, int threadid)
 {
   const poly_extra_data *extra = (const poly_extra_data *) extradata;
@@ -100,6 +115,7 @@ void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *exte
   Bit32s dx, dy;
   Bit32s scry;
   Bit32s x;
+  Bit32s maxx;
 
   Bit32u fbzcolorpath= v->reg[fbzColorPath].u;
   Bit32u fbzmode= v->reg[fbzMode].u;
@@ -140,6 +156,17 @@ void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *exte
       stopx = tempclip;
     }
   }
+
+  /* stay inside the frame buffer */
+  maxx = buffer_row_pixels(v, (Bit32u)((Bit8u *) destbase - v->fbi.ram), scry);
+  if (v->fbi.auxoffs != (Bit32u) ~0)
+    maxx = MIN(maxx, buffer_row_pixels(v, v->fbi.auxoffs, scry));
+  if (startx < 0)
+    startx = 0;
+  if (stopx > maxx)
+    stopx = maxx;
+  if (startx >= stopx)
+    return;
 
   /* get pointers to the target buffer and depth buffer */
   dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
