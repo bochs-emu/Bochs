@@ -4050,9 +4050,9 @@ void voodoo_reset_state(void)
 {
   int i;
 
-  BX_LOCK(fifo_mutex);
   fifo_reset(&v->pci.fifo);
   fifo_reset(&v->fbi.fifo);
+  BX_LOCK(fifo_mutex);
   v->pci.fifo.enabled = 0;
   v->pci.op_pending = 0;
   v->fbi.swaps_pending = 0;
