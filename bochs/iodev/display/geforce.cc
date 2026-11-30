@@ -520,6 +520,12 @@ void bx_geforce_c::after_restore_state(void)
     BX_GEFORCE_THIS svga_needs_update_mode = 1;
     BX_GEFORCE_THIS update();
   }
+  for (int i = 0; i < GEFORCE_CHANNEL_COUNT; i++) {
+    gf_channel* ch = &BX_GEFORCE_THIS chs[i];
+    ch->d3d_shader_program_size = 0;
+    ch->d3d_shader_program_cache = nullptr;
+    d3d_rebuild_pixel_shader_cache(ch);
+  }
 }
 
 void bx_geforce_c::redraw_area(unsigned x0, unsigned y0,
@@ -4633,6 +4639,73 @@ float compute_lod(gf_texture* tex, float coords[3], float ddx[3], float ddy[3])
   return log2(BX_MAX(rho_x, rho_y));
 }
 
+static const Bit8u pixel_shader_param_count[] = {
+  0, // 0x00, NOP
+  1, // 0x01, MOV
+  2, // 0x02, MUL
+  2, // 0x03, ADD
+  3, // 0x04, MAD
+  2, // 0x05, DP3
+  2, // 0x06, DP4
+  0, // 0x07
+  2, // 0x08, MIN
+  2, // 0x09, MAX
+  2, // 0x0a, SLT
+  2, // 0x0b, SGE
+  2, // 0x0c, SLE
+  2, // 0x0d, SGT
+  2, // 0x0e, SNE
+  2, // 0x0f, SEQ
+  1, // 0x10, FRC
+  1, // 0x11, FLR
+  0, // 0x12, KIL
+  0, // 0x13
+  0, // 0x14
+  1, // 0x15, DDX
+  1, // 0x16, DDY
+  1, // 0x17, TEX
+  1, // 0x18, TXP
+  3, // 0x19, TXD
+  1, // 0x1a, RCP
+  0, // 0x1b
+  1, // 0x1c, EX2
+  1, // 0x1d, LG2
+  1, // 0x1e, LIT
+  3, // 0x1f, LRP
+  0, // 0x20
+  0, // 0x21
+  1, // 0x22, COS
+  1, // 0x23, SIN
+  0, // 0x24
+  0, // 0x25
+  2, // 0x26, POW
+  0, // 0x27
+  0, // 0x28
+  0, // 0x29
+  0, // 0x2a
+  0, // 0x2b
+  0, // 0x2c
+  0, // 0x2d
+  3, // 0x2e, DP2A
+  2, // 0x2f, TXL
+  0, // 0x30
+  2, // 0x31, TXB
+  0, // 0x32
+  3, // 0x33, TEXBEM
+  3, // 0x34, TXPBEM
+  3, // 0x35, BEMLUM
+  2, // 0x36, RFL
+  1, // 0x37, TIMESWTEX
+  2, // 0x38, DP2
+  1, // 0x39, NRM
+  2, // 0x3a, DIV
+  0, // 0x3b
+  1, // 0x3c, LIF
+  0, // 0x3d
+  0, // 0x3e
+  0, // 0x3f
+};
+
 void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
   bool discard[4], float tmp_regs16[4][64][4], float tmp_regs32[4][64][4])
 {
@@ -4640,8 +4713,10 @@ void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
   Bit32u cc[4][4] = { { 0 } };
   for (Bit32u ii = 0; ii < ch->d3d_shader_program_size; ii++) {
     float paramsq[4][3][4];
-    gf_ps_insn* insn = &ch->d3d_shader_program[ii];
-    for (Bit32u pi = 0; pi < 3; pi++) {
+    gf_ps_insn* insn = &ch->d3d_shader_program_cache[ii];
+    Bit8u param_count = insn->op < sizeof(pixel_shader_param_count) ?
+      pixel_shader_param_count[insn->op] : 0;
+    for (Bit8u pi = 0; pi < param_count; pi++) {
       gf_ps_src* src = &insn->src[pi];
       if (src->reg_type == 0) {
         if (src->fp16) {
@@ -4675,16 +4750,16 @@ void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
           for (Bit32u ci = 0; ci < 4; ci++)
             paramsq[fi][pi][ci] = -paramsq[fi][pi][ci];
     }
-    bool execute[4];
+    bool active_mask[4];
     if (insn->cond == 7) {
       for (Bit32u fi = 0; fi < 4; fi++)
-        execute[fi] = true;
+        active_mask[fi] = true;
     } else {
       for (Bit32u fi = 0; fi < 4; fi++) {
-        execute[fi] = false;
-        for (Bit32u i = 0; i < 4; i++) {
-          if ((cc[fi][insn->cond_swizzle[i]] & insn->cond) != 0) {
-            execute[fi] = true;
+        active_mask[fi] = false;
+        for (Bit32u si = 0; si < 4; si++) {
+          if ((cc[fi][insn->cond_swizzle[si]] & insn->cond) != 0) {
+            active_mask[fi] = true;
             break;
           }
         }
@@ -4692,6 +4767,97 @@ void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
     }
     float op_results[4][4];
     switch (insn->op) {
+      case 0: // NOP
+        break;
+      case 1: // MOV
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci];
+        break;
+      case 2: // MUL
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] * paramsq[fi][1][ci];
+        break;
+      case 3: // ADD
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] + paramsq[fi][1][ci];
+        break;
+      case 4: // MAD
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] * paramsq[fi][1][ci] + paramsq[fi][2][ci];
+        break;
+      case 5: // DP3
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float dp3 = dot3(paramsq[fi][0], paramsq[fi][1]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = dp3;
+        }
+        break;
+      case 6: // DP4
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float dp4 = dot4(paramsq[fi][0], paramsq[fi][1]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = dp4;
+        }
+        break;
+      case 8:   // MIN
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = BX_MIN(paramsq[fi][0][ci], paramsq[fi][1][ci]);
+        break;
+      case 9:   // MAX
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = BX_MAX(paramsq[fi][0][ci], paramsq[fi][1][ci]);
+        break;
+      case 0xa: // SLT
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] < paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0xb: // SGE
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] >= paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0xc: // SLE
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] <= paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0xd: // SGT
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] > paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0xe: // SNE
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] != paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0xf: // SEQ
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] == paramsq[fi][1][ci] ? 1.0f : 0.0f;
+        break;
+      case 0x10: // FRC
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] - floor(paramsq[fi][0][ci]);
+        break;
+      case 0x11: // FLR
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = floor(paramsq[fi][0][ci]);
+        break;
+      case 0x12: // KIL
+        for (Bit32u fi = 0; fi < 4; fi++)
+          if (active_mask[fi])
+            discard[fi] = true;
+        break;
       case 0x15: { // DDX
         float ddx[4];
         compute_partials_x(paramsq[0][0], paramsq[1][0], ddx);
@@ -4751,7 +4917,7 @@ void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
           }
         }
         for (Bit32u fi = 0; fi < 4; fi++) {
-          if (execute[fi]) {
+          if (active_mask[fi]) {
             d3d_sample_texture(ch, tex, paramsq[fi][0], lodq[fi], op_results[fi]);
             if (insn->exp_tex)
               for (Bit32u ci = 0; ci < 4; ci++)
@@ -4783,198 +4949,130 @@ void bx_geforce_c::d3d_pixel_quad_shader(gf_channel* ch, float in[4][16][4],
         compute_partials(coords[0], coords[1], coords[2], ddx, ddy);
         float lod = compute_lod(tex, coords[0], ddx, ddy);
         for (Bit32u fi = 0; fi < 4; fi++) {
-          if (execute[fi]) {
+          if (active_mask[fi]) {
             d3d_sample_texture(ch, tex, coords[fi], lod, op_results[fi]);
             if (insn->exp_tex)
-              for (int ci = 0; ci < 4; ci++)
+              for (Bit32u ci = 0; ci < 4; ci++)
                 op_results[fi][ci] = op_results[fi][ci] * 2.0f - 1.0f;
           }
         }
         break;
       }
-      default: {
+      case 0x1a: // RCP
         for (Bit32u fi = 0; fi < 4; fi++) {
-          float (*params)[4] = paramsq[fi];
-          float* op_result = op_results[fi];
-          if (execute[fi]) {
-            switch (insn->op) {
-              case 0: // NOP
-                break;
-              case 1: // MOV
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index];
-                break;
-              case 2: // MUL
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] * params[1][comp_index];
-                break;
-              case 3: // ADD
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] + params[1][comp_index];
-                break;
-              case 4: // MAD
-                for (int comp_index = 0; comp_index < 4; comp_index++) {
-                  op_result[comp_index] = params[0][comp_index] * params[1][comp_index] +
-                    params[2][comp_index];
-                }
-                break;
-              case 5: { // DP3
-                float dp3 = dot3(params[0], params[1]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = dp3;
-                break;
-              }
-              case 6: { // DP4
-                float dp4 = dot4(params[0], params[1]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = dp4;
-                break;
-              }
-              case 8:   // MIN
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = BX_MIN(params[0][comp_index], params[1][comp_index]);
-                break;
-              case 9:   // MAX
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = BX_MAX(params[0][comp_index], params[1][comp_index]);
-                break;
-              case 0xa: // SLT
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] < params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0xb: // SGE
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] >= params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0xc: // SLE
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] <= params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0xd: // SGT
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] > params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0xe: // SNE
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] != params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0xf: // SEQ
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] == params[1][comp_index] ? 1.0f : 0.0f;
-                break;
-              case 0x10: // FRC
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] - floor(params[0][comp_index]);
-                break;
-              case 0x11: // FLR
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = floor(params[0][comp_index]);
-                break;
-              case 0x12: // KIL
-                discard[fi] = true;
-                break;
-              case 0x1a: { // RCP
-                float rcp = 1.0f / params[0][0];
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = rcp;
-                break;
-              }
-              case 0x1c: { // EX2
-                float ex2 = exp2(params[0][0]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = ex2;
-                break;
-              }
-              case 0x1d: { // LG2
-                float lg2 = log2(params[0][0]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = lg2;
-                break;
-              }
-              case 0x1e: // LIT
-                lit(params[0], op_result);
-                break;
-              case 0x1f: // LRP
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] * params[1][comp_index] +
-                    (1.0f - params[0][comp_index]) * params[2][comp_index];
-                break;
-              case 0x22: { // COS
-                float cosv = cos(params[0][0]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = cosv;
-                break;
-              }
-              case 0x23: { // SIN
-                float sinv = sin(params[0][0]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = sinv;
-                break;
-              }
-              case 0x26: { // POW
-                float powv = pow(params[0][0], params[1][0]);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = powv;
-                break;
-              }
-              case 0x2e: { // DP2A
-                float dp2a = 0.0f;
-                for (int comp_index = 0; comp_index < 2; comp_index++)
-                  dp2a += params[0][comp_index] * params[1][comp_index];
-                dp2a += params[2][0];
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = dp2a;
-                break;
-              }
-              case 0x35: { // BEMLUM
-                float lum_adj = clamp(params[1][2] * params[2][2] + params[2][3], 0.0f, 1.0f);
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] * lum_adj;
-                break;
-              }
-              case 0x36: { // RFL
-                reflection(params[0], params[1], op_result);
-                op_result[3] = 0.0f; // ignored
-                break;
-              }
-              case 0x38: { // DP2
-                float dp2 = 0.0f;
-                for (int comp_index = 0; comp_index < 2; comp_index++)
-                  dp2 += params[0][comp_index] * params[1][comp_index];
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = dp2;
-                break;
-              }
-              case 0x39: // NRM
-                normalize(params[0], op_result);
-                op_result[3] = 0.0f;
-                break;
-              case 0x3a: // DIV
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = params[0][comp_index] / params[1][0];
-                break;
-              case 0x3c: // LIF
-                op_result[0] = 1.0f;
-                op_result[1] = params[0][1];
-                op_result[2] = params[0][1] > 0.0f ? exp2(params[0][3]) : 0.0f;
-                op_result[3] = 1.0f;
-                break;
-              default:
-                for (int comp_index = 0; comp_index < 4; comp_index++)
-                  op_result[comp_index] = 0.5f;
-                if (!unknown_opcode_reported) {
-                  BX_ERROR(("Pixel shader: unknown opcode 0x%02x", insn->op));
-                  unknown_opcode_reported = true;
-                }
-                break;
-            }
-          }
+          float rcp = 1.0f / paramsq[fi][0][0];
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = rcp;
         }
         break;
-      }
+      case 0x1c: // EX2
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float ex2 = exp2(paramsq[fi][0][0]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = ex2;
+        }
+        break;
+      case 0x1d: // LG2
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float lg2 = log2(paramsq[fi][0][0]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = lg2;
+        }
+        break;
+      case 0x1e: // LIT
+        for (Bit32u fi = 0; fi < 4; fi++)
+          lit(paramsq[fi][0], op_results[fi]);
+        break;
+      case 0x1f: // LRP
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] * paramsq[fi][1][ci] +
+              (1.0f - paramsq[fi][0][ci]) * paramsq[fi][2][ci];
+        break;
+      case 0x22: // COS
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float cosv = cos(paramsq[fi][0][0]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = cosv;
+        }
+        break;
+      case 0x23: // SIN
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float sinv = sin(paramsq[fi][0][0]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = sinv;
+        }
+        break;
+      case 0x26: // POW
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float powv = pow(paramsq[fi][0][0], paramsq[fi][1][0]);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = powv;
+        }
+        break;
+      case 0x2e: // DP2A
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float dp2a = 0.0f;
+          for (Bit32u ci = 0; ci < 2; ci++)
+            dp2a += paramsq[fi][0][ci] * paramsq[fi][1][ci];
+          dp2a += paramsq[fi][2][0];
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = dp2a;
+        }
+        break;
+      case 0x35: // BEMLUM
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float lum_adj = clamp(paramsq[fi][1][2] * paramsq[fi][2][2] + paramsq[fi][2][3], 0.0f, 1.0f);
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] * lum_adj;
+        }
+        break;
+      case 0x36: // RFL
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          reflection(paramsq[fi][0], paramsq[fi][1], op_results[fi]);
+          op_results[fi][3] = 0.0f; // ignored
+        }
+        break;
+      case 0x38: // DP2
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          float dp2 = 0.0f;
+          for (Bit32u ci = 0; ci < 2; ci++)
+            dp2 += paramsq[fi][0][ci] * paramsq[fi][1][ci];
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = dp2;
+        }
+        break;
+      case 0x39: // NRM
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          normalize(paramsq[fi][0], op_results[fi]);
+          op_results[fi][3] = 0.0f;
+        }
+        break;
+      case 0x3a: // DIV
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = paramsq[fi][0][ci] / paramsq[fi][1][0];
+        break;
+      case 0x3c: // LIF
+        for (Bit32u fi = 0; fi < 4; fi++) {
+          op_results[fi][0] = 1.0f;
+          op_results[fi][1] = paramsq[fi][0][1];
+          op_results[fi][2] = paramsq[fi][0][1] > 0.0f ? exp2(paramsq[fi][0][3]) : 0.0f;
+          op_results[fi][3] = 1.0f;
+        }
+        break;
+      default:
+        for (Bit32u fi = 0; fi < 4; fi++)
+          for (Bit32u ci = 0; ci < 4; ci++)
+            op_results[fi][ci] = 0.5f;
+        if (!unknown_opcode_reported) {
+          BX_ERROR(("Pixel shader: unknown opcode 0x%02x", insn->op));
+          unknown_opcode_reported = true;
+        }
+        break;
     }
     for (Bit32u fi = 0; fi < 4; fi++) {
-      if (execute[fi]) {
+      if (active_mask[fi]) {
         if (insn->set_cc) {
           for (Bit32u ci = 0; ci < 4; ci++) {
             if (op_results[fi][ci] < 0.0f)
@@ -7363,9 +7461,21 @@ void bx_geforce_c::d3d_mh_scissor_y_height(gf_channel* ch, Bit32u cls, Bit32u me
 
 void bx_geforce_c::d3d_mh_shader_program(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param)
 {
+  ch->d3d_shader_program_address = param;
+  d3d_rebuild_pixel_shader_cache(ch);
+}
+
+void bx_geforce_c::d3d_rebuild_pixel_shader_cache(gf_channel* ch)
+{
   ch->d3d_shader_program_size = 0;
-  Bit32u shader_offset = param & ~3;
-  Bit32u location = param & 3;
+  if (ch->d3d_shader_program_cache != nullptr) {
+    delete[] ch->d3d_shader_program_cache;
+    ch->d3d_shader_program_cache = nullptr;
+  }
+  if (ch->d3d_shader_program_address == 0)
+    return;
+  Bit32u shader_offset = ch->d3d_shader_program_address & ~3;
+  Bit32u location = ch->d3d_shader_program_address & 3;
   Bit32u shader_obj;
   if (location == 1) {
     shader_obj = ch->d3d_a_obj;
@@ -7376,8 +7486,35 @@ void bx_geforce_c::d3d_mh_shader_program(gf_channel* ch, Bit32u cls, Bit32u meth
     return;
   }
   Bit32u shader_ptr = shader_offset;
-  for (Bit32u ii = 0; ii < GEFORCE_PS_CACHE_SIZE; ii++) {
-    gf_ps_insn* insn = &ch->d3d_shader_program[ii];
+  Bit32u new_shader_program_size = 0;
+  for (Bit32u ii = 0; ii < 4096; ii++) {
+    Bit32u dst_word = dma_read32(shader_obj, shader_ptr);
+    shader_ptr += 4;
+    bool any_src_constant = false;
+    for (Bit32u pi = 0; pi < 3; pi++) {
+      Bit32u src_word = dma_read32(shader_obj, shader_ptr);
+      shader_ptr += 4;
+      Bit32u reg_type = src_word & 3;
+      if (reg_type == 2)
+        any_src_constant = true;
+    }
+    if (any_src_constant)
+      shader_ptr += 16;
+    bool end = dst_word & 1;
+    if (end) {
+      new_shader_program_size = ii + 1;
+      break;
+    }
+  }
+  if (new_shader_program_size == 0) {
+    BX_ERROR(("Can't find the end of pixel shader"));
+    return;
+  }
+  shader_ptr = shader_offset;
+  ch->d3d_shader_program_size = new_shader_program_size;
+  ch->d3d_shader_program_cache = new gf_ps_insn[new_shader_program_size];
+  for (Bit32u ii = 0; ii < new_shader_program_size; ii++) {
+    gf_ps_insn* insn = &ch->d3d_shader_program_cache[ii];
     Bit32u dst_word = dma_read32(shader_obj, shader_ptr);
     shader_ptr += 4;
     Bit32u src_words[3];
@@ -7408,7 +7545,6 @@ void bx_geforce_c::d3d_mh_shader_program(gf_channel* ch, Bit32u cls, Bit32u meth
       insn->cond_swizzle[si] = (src_words[0] >> (21 + si * 2)) & 3;
     static const float dst_scales[] = { 1.0f, 2.0f, 4.0f, 8.0f, 1.0f, 0.5f, 0.25f, 0.125f };
     insn->dst_scale = dst_scales[(src_words[1] >> 28) & 7];
-    bool end = dst_word & 1;
     insn->dst_tmp_reg = (dst_word >> 1) & 0x3f;
     insn->dst_fp16 = (dst_word >> 7) & 1;
     insn->set_cc = (dst_word >> 8) & 1;
@@ -7419,9 +7555,6 @@ void bx_geforce_c::d3d_mh_shader_program(gf_channel* ch, Bit32u cls, Bit32u meth
     insn->op = (dst_word >> 24) & 0x3f;
     insn->no_dst = (dst_word >> 30) & 1;
     insn->saturate = (dst_word >> 31) & 1;
-    ch->d3d_shader_program_size++;
-    if (end)
-      break;
   }
 }
 
