@@ -2495,7 +2495,8 @@ Bit32s texture_w(Bit32u offset, Bit32u data)
   return 0;
 }
 
-Bit32u lfb_w(Bit32u offset, Bit32u data, Bit32u mem_mask)
+/* LFB write, stride = log2 of the line length in bytes */
+Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
 {
   Bit16u *dest, *depth;
   Bit32u destmax, depthmax;
@@ -2696,8 +2697,8 @@ Bit32u lfb_w(Bit32u offset, Bit32u data, Bit32u mem_mask)
   }
 
   /* compute X,Y */
-  x = (offset << 0) & ((1 << v->fbi.lfb_stride) - 1);
-  y = (offset >> v->fbi.lfb_stride) & 0x7ff;
+  x = (offset << 0) & ((1 << stride) - 1);
+  y = (offset >> stride) & 0x7ff;
 
   /* adjust the mask based on which half of the data is written */
   if (!ACCESSING_BITS_0_15)
@@ -2857,6 +2858,12 @@ nextpixel:
   }
 
   return 0;
+}
+
+/* LFB write with the stride of lfbMemoryConfig (Banshee) or 1024 pixels */
+Bit32u lfb_w(Bit32u offset, Bit32u data, Bit32u mem_mask)
+{
+  return lfb_w_stride(offset, data, mem_mask, v->fbi.lfb_stride);
 }
 
 Bit32u cmdfifo_calc_depth_needed(cmdfifo_info *f)

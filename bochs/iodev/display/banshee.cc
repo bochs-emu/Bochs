@@ -128,6 +128,7 @@ void register_w(Bit32u offset, Bit32u data, bool log);
 void register_w_common(Bit32u offset, Bit32u data);
 Bit32u lfb_r(Bit32u offset);
 Bit32u lfb_w(Bit32u offset, Bit32u data, Bit32u mem_mask);
+Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride);
 Bit32s texture_w(Bit32u offset, Bit32u data);
 void cmdfifo_w(cmdfifo_info *f, Bit32u fbi_offset, Bit32u data);
 
@@ -1613,10 +1614,7 @@ void bx_banshee_c::mem_read(bx_phy_address addr, unsigned len, void *data)
     } else if (offset < 0x1000000) {
       BX_ERROR(("TODO: YUV planar space read from offset 0x%08x", offset));
     } else {
-      Bit8u temp = v->fbi.lfb_stride;
-      v->fbi.lfb_stride = 11;
       value = lfb_r((offset & v->fbi.mask) >> 2);
-      v->fbi.lfb_stride = temp;
     }
   } else if ((addr & ~0x1ffffff) == pci_bar[1].addr) {
     if (offset >= v->fbi.lfb_base) {
@@ -1712,8 +1710,6 @@ void bx_banshee_c::mem_write(bx_phy_address addr, unsigned len, void *data)
     } else if (offset < 0x1000000) {
       yuv_planar_write(offset, value);
     } else {
-      Bit8u temp = v->fbi.lfb_stride;
-      v->fbi.lfb_stride = 11;
       if (len == 2) {
         if ((offset & 3) == 0) {
           mask = 0x0000ffff;
@@ -1722,8 +1718,9 @@ void bx_banshee_c::mem_write(bx_phy_address addr, unsigned len, void *data)
           value <<= 16;
         }
       }
-      lfb_w((offset & v->fbi.mask) >> 2, value, mask);
-      v->fbi.lfb_stride = temp;
+      // the 3D LFB space of BAR0 has a fixed stride of 2048 bytes (the
+      // global stride is used by the FIFO thread at the same time)
+      lfb_w_stride((offset & v->fbi.mask) >> 2, value, mask, 11);
     }
   } else if ((addr & ~0x1ffffff) == pci_bar[1].addr) {
     if (v->fbi.cmdfifo[0].enabled && (offset >= v->fbi.cmdfifo[0].base) &&
@@ -3739,7 +3736,7 @@ void bx_banshee_c::blt_line(bool pline)
   int x0, y0, x1, y1;
   bool reversible = ((BLT.reg[blt_command] >> 9) & 1);
   bool lstipple = ((BLT.reg[blt_command] >> 12) & 1);
-  Bit8u lpattern = BLT.reg[blt_lineStipple];
+  Bit32u lpattern = BLT.reg[blt_lineStipple];
   Bit8u lrepeat = (BLT.reg[blt_lineStyle] & 0xff);
   Bit8u lpat_max = ((BLT.reg[blt_lineStyle] >> 8) & 0x1f);
   Bit8u lrep_cnt = lrepeat - ((BLT.reg[blt_lineStyle] >> 16) & 0xff);
@@ -3845,7 +3842,12 @@ void bx_banshee_c::blt_line(bool pline)
       if (colorkey_en & 2) {
         rop = blt_colorkey_check(dst_ptr1, dpxsize, 1);
       }
-      BLT.rop_fn[rop](dst_ptr1, BLT.fgcolor, dpitch, dpxsize, dpxsize, 1);
+      // the end pixel uses the stipple pattern like the other pixels
+      if (!lstipple || ((lpattern & (1U << lpat_idx)) != 0)) {
+        BLT.rop_fn[rop](dst_ptr1, BLT.fgcolor, dpitch, dpxsize, dpxsize, 1);
+      } else if (!BLT.transp) {
+        BLT.rop_fn[rop](dst_ptr1, BLT.bgcolor, dpitch, dpxsize, dpxsize, 1);
+      }
     }
   }
   blt_complete();
