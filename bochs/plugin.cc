@@ -1259,7 +1259,7 @@ int bx_unload_opt_plugin(const char *name, bool devflag)
       if (bx_builtin_plugins[i].initialized == 1) {
         if (devflag) {
           pluginUnregisterDeviceDevmodel(bx_builtin_plugins[i].name,
-                                         bx_builtin_plugins[i].type);
+                                         bx_builtin_plugins[i].loadtype);
         }
         bx_builtin_plugins[i].plugin_entry(NULL, bx_builtin_plugins[i].loadtype, PLUGIN_FINI);
         bx_builtin_plugins[i].loadtype = PLUGTYPE_NULL;
