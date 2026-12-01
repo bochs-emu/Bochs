@@ -2929,7 +2929,8 @@ Bit32u cmdfifo_calc_depth_needed(cmdfifo_info *f)
 void cmdfifo_w(cmdfifo_info *f, Bit32u fbi_offset, Bit32u data)
 {
   BX_LOCK(cmdfifo_mutex);
-  *(Bit32u*)(&v->fbi.ram[fbi_offset]) = data;
+  /* the CMDFIFO is located in the frame buffer (dword aligned) */
+  *(Bit32u*)(&v->fbi.ram[fbi_offset & v->fbi.mask & ~3]) = data;
   /* count holes? */
   if (f->count_holes) {
     if ((f->holes == 0) && (fbi_offset == (f->amin + 4))) {
@@ -2977,7 +2978,7 @@ Bit32u cmdfifo_r(cmdfifo_info *f)
 {
   Bit32u data;
 
-  data = *(Bit32u*)(&v->fbi.ram[f->rdptr & v->fbi.mask]);
+  data = *(Bit32u*)(&v->fbi.ram[f->rdptr & v->fbi.mask & ~3]);
   f->rdptr += 4;
   if (!f->jsr) {
     if (f->rdptr >= f->end) {

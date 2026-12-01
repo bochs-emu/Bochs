@@ -171,6 +171,8 @@ private:
   void   blt_complete(void);
   bool   blt_apply_clipwindow(int *x0, int *y0, int *x1, int *y1, int *w, int *h);
   bool   blt_clip_check(int x, int y);
+  bool   blt_area_valid(Bit64s start, int w, int h, int pitch, int pxsize);
+  bool   blt_ptr_valid(Bit8u *ptr, int len);
   Bit8u  blt_colorkey_check(Bit8u *ptr, Bit8u pxsize, bool dst);
   Bit32u blt_yuv_conversion(Bit8u *ptr, Bit16u xc, Bit16u yc, Bit16u pitch, Bit8u fmt, Bit8u pxsize);
 

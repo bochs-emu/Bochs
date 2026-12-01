@@ -1888,7 +1888,8 @@ void bx_banshee_c::agp_reg_write(Bit8u reg, Bit32u value)
     case cmdBaseAddr0:
     case cmdBaseAddr1:
       BX_LOCK(cmdfifo_mutex);
-      v->fbi.cmdfifo[fifo_idx].base = (value << 12);
+      // the CMDFIFO is located in the frame buffer
+      v->fbi.cmdfifo[fifo_idx].base = (value << 12) & v->fbi.mask;
       if (fifo_idx == 0) {
         v->fbi.cmdfifo[0].end = v->fbi.cmdfifo[0].base +
           (((v->banshee.agp[cmdBaseSize0] & 0xff) + 1) << 12);
@@ -2680,6 +2681,36 @@ bool bx_banshee_c::blt_clip_check(int x, int y)
   return false;
 }
 
+// check that a BLT area of w x h pixels stays inside the frame buffer
+// start: byte offset of the first pixel accessed
+// pitch / pxsize: row and pixel step, negative for bottom-to-top and
+// right-to-left BLTs (every pixel is abs(pxsize) bytes)
+bool bx_banshee_c::blt_area_valid(Bit64s start, int w, int h, int pitch, int pxsize)
+{
+  Bit64s lo = start, hi = start + abs(pxsize) - 1;
+  Bit64s step;
+
+  step = (Bit64s)(h - 1) * pitch;
+  if (step < 0) {
+    lo += step;
+  } else {
+    hi += step;
+  }
+  step = (Bit64s)(w - 1) * pxsize;
+  if (step < 0) {
+    lo += step;
+  } else {
+    hi += step;
+  }
+  return ((lo >= 0) && (hi <= (Bit64s)v->fbi.mask));
+}
+
+// check that a BLT access of len bytes at ptr stays inside the frame buffer
+bool bx_banshee_c::blt_ptr_valid(Bit8u *ptr, int len)
+{
+  return ((ptr >= v->fbi.ram) && ((ptr + len) <= (v->fbi.ram + v->fbi.mask + 1)));
+}
+
 Bit8u bx_banshee_c::blt_colorkey_check(Bit8u *ptr, Bit8u pxsize, bool dst)
 {
   Bit8u pass = 0;
@@ -2815,7 +2846,7 @@ void bx_banshee_c::blt_rectangle_fill()
         dx1 = (dx + x) << 1;
         dy1 = dy + y;
         doffset = dbase + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((dy1 & 31) * 128) + (dy1 >> 5) * dpitch * 128 * 32;
-        dst_ptr1 = &v->fbi.ram[doffset];
+        dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
       }
 #endif
       if (colorkey_en & 2) {
@@ -2857,6 +2888,11 @@ void bx_banshee_c::blt_pattern_fill_mono()
     BLT.busy = 0;
     return;
   }
+  if (!blt_area_valid((Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize, w, h, dpitch, dpxsize)) {
+    BX_ERROR(("skip address wrap during blt_pattern_fill_mono()"));
+    BLT.busy = 0;
+    return;
+  }
   BX_LOCK(render_mutex);
   dst_ptr = &v->fbi.ram[BLT.dst_base + dy * dpitch + dx * dpxsize];
   for (y = dy; y < (dy + h); y++) {
@@ -2879,7 +2915,7 @@ void bx_banshee_c::blt_pattern_fill_mono()
         if (BLT.dst_tiled) {
           dx1 = x << 1;
           doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * dpitch * 128 * 32;
-          dst_ptr1 = &v->fbi.ram[doffset];
+          dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
         }
 #endif
         if (colorkey_en & 2) {
@@ -2919,6 +2955,11 @@ void bx_banshee_c::blt_pattern_fill_color()
     BLT.busy = 0;
     return;
   }
+  if (!blt_area_valid((Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize, w, h, dpitch, dpxsize)) {
+    BX_ERROR(("skip address wrap during blt_pattern_fill_color()"));
+    BLT.busy = 0;
+    return;
+  }
   BX_LOCK(render_mutex);
   dst_ptr = &v->fbi.ram[BLT.dst_base + dy * dpitch + dx * dpxsize];
   for (y = dy; y < (dy + h); y++) {
@@ -2934,7 +2975,7 @@ void bx_banshee_c::blt_pattern_fill_color()
       if (BLT.dst_tiled) {
         dx1 = x << 1;
         doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * dpitch * 128 * 32;
-        dst_ptr1 = &v->fbi.ram[doffset];
+        dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
       }
 #endif
       if (colorkey_en & 2) {
@@ -2964,8 +3005,9 @@ void bx_banshee_c::blt_screen_to_screen()
   int bkw_adj = 0;
   int ncols, nrows, dx, dy, sx, sy, w, h, x, y;
   Bit8u smask, rop = 0;
-  bool set;
+  bool set, area_ok;
   Bit32u src_val;
+  Bit64s src_start, dst_start;
 #ifdef BANSHEE_TILED_FB
   Bit32u soffset, doffset;
   Bit16u sx1, sy1, dx1, dy1;
@@ -2986,7 +3028,6 @@ void bx_banshee_c::blt_screen_to_screen()
     BLT.busy = 0;
     return;
   }
-  BX_LOCK(render_mutex);
   if ((BLT.src_fmt == 0) && (pxpack == 1)) {
     spitch = (BLT.dst_w + 7) / 8;
   } else {
@@ -2996,6 +3037,7 @@ void bx_banshee_c::blt_screen_to_screen()
     // YUYV / UYVY
     spxsize = 2;
   }
+  dst_start = (Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize;
   dst_ptr = &v->fbi.ram[BLT.dst_base + dy * dpitch + dx * dpxsize];
   if (BLT.x_dir) {
     bkw_adj = dpxsize - 1;
@@ -3005,6 +3047,26 @@ void bx_banshee_c::blt_screen_to_screen()
     spitch *= -1;
     dpitch *= -1;
   }
+  // check source and destination area against the frame buffer size
+  src_start = (Bit64s)BLT.src_base + sy * abs(spitch);
+  if ((BLT.src_fmt == 0) && (pxpack == 1)) {
+    area_ok = blt_area_valid(src_start + sx / 8, ((sx & 7) + w + 7) >> 3, h, spitch, 1);
+  } else if (colorkey_en > 0) {
+    area_ok = blt_area_valid(src_start + sx * spxsize, w, h, spitch, dpxsize);
+  } else if (BLT.src_fmt == 3 && BLT.dst_fmt == 5) {
+    area_ok = blt_area_valid(src_start + sx * spxsize, w, h, spitch, spxsize);
+  } else if (yuv_src) {
+    area_ok = blt_area_valid(src_start + ((sx & ~1) << 1),
+                             ((((sx + w - 1) & ~1) - (sx & ~1)) << 1) + 4, h, spitch, 1);
+  } else {
+    area_ok = blt_area_valid(src_start + sx * abs(dpxsize), w, h, spitch, dpxsize);
+  }
+  if (!area_ok || !blt_area_valid(dst_start, w, h, dpitch, dpxsize)) {
+    BX_ERROR(("skip address wrap during blt_screen_to_screen()"));
+    BLT.busy = 0;
+    return;
+  }
+  BX_LOCK(render_mutex);
   if ((BLT.src_fmt == 0) && (pxpack == 1)) {
     src_ptr += (sy * abs(spitch) + sx / 8);
     nrows = h;
@@ -3162,6 +3224,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
   int ncols, nrows, dx, dy, x, sx, sy, w, h, px, py;
   Bit8u pmask = 0, rop = 0, patline;
   bool set;
+  Bit64s src_start, dst_start;
 #ifdef BANSHEE_TILED_FB
   int y;
   Bit32u soffset, doffset;
@@ -3182,9 +3245,10 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     BLT.busy = 0;
     return;
   }
-  BX_LOCK(render_mutex);
   src_ptr = &v->fbi.ram[BLT.src_base + sy * spitch + sx * dpxsize];
   dst_ptr = &v->fbi.ram[BLT.dst_base + dy * dpitch + dx * dpxsize];
+  src_start = (Bit64s)BLT.src_base + sy * spitch + sx * dpxsize;
+  dst_start = (Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize;
   if (BLT.x_dir) {
     dpxsize *= -1;
   }
@@ -3192,6 +3256,13 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     spitch *= -1;
     dpitch *= -1;
   }
+  if (!blt_area_valid(src_start, w, h, spitch, dpxsize) ||
+      !blt_area_valid(dst_start, w, h, dpitch, dpxsize)) {
+    BX_ERROR(("skip address wrap during blt_screen_to_screen_pattern()"));
+    BLT.busy = 0;
+    return;
+  }
+  BX_LOCK(render_mutex);
 #ifdef BANSHEE_TILED_FB
   y = 0;
 #endif
@@ -3220,13 +3291,13 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
         sx1 = ((sx + x) << 1);
         sy1 = sy + y;
         soffset = BLT.src_base + (sx1 & 127) + ((sx1 >> 7) * 128 * 32) + ((sy1 & 31) * 128) + (sy1 >> 5) * abs(spitch) * 128 * 32;
-          src_ptr1 = &v->fbi.ram[soffset];
+          src_ptr1 = &v->fbi.ram[soffset & v->fbi.mask];
       }
       if (BLT.dst_tiled) {
         dx1 = ((dx + x) << 1);
         dy1 = dy + y;
         doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((dy1 & 31) * 128) + (dy1 >> 5) * abs(dpitch) * 128 * 32;
-        dst_ptr1 = &v->fbi.ram[doffset];
+        dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
       }
 #endif
       if (patmono) {
@@ -3293,9 +3364,10 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
   Bit8u colorkey_en = BLT.reg[blt_commandExtra] & 3;
   Bit8u rop = 0;
   int nrows, stepy;
-  int dx, dy, x2, x3, y2, y3, w0, h0, w1, h1;
+  int dx, dy, x2, x3, y2, y3, w0, h0, w1, h1, src_bytes;
   double fx, fy;
   Bit32u src_val;
+  Bit64s src_start;
 #ifdef BANSHEE_TILED_FB
   Bit32u soffset, doffset;
   Bit16u sx1, dx1;
@@ -3314,7 +3386,6 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
     BLT.busy = 0;
     return;
   }
-  BX_LOCK(render_mutex);
   dy = BLT.dst_y;
   if (yuv_src) {
     // YUYV / UYVY
@@ -3322,6 +3393,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
   }
   dst_ptr = &v->fbi.ram[BLT.dst_base + dy * dpitch + BLT.dst_x * dpxsize];
   src_ptr = &v->fbi.ram[BLT.src_base + BLT.src_y * spitch + BLT.src_x * spxsize];
+  src_start = (Bit64s)BLT.src_base + BLT.src_y * spitch + BLT.src_x * spxsize;
   if (BLT.y_dir) {
     spitch *= -1;
     dpitch *= -1;
@@ -3331,13 +3403,28 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
   }
   fx = (double)w1 / (double)w0;
   fy = (double)h1 / (double)h0;
+  // the source is not clipped: check the area addressed by the last
+  // destination pixel (x3 / y3 grow with x2 / y2)
+  x3 = (int)((double)(w1 - 1) / fx + 0.49f);
+  y3 = (int)((double)(h1 - 1) / fy + 0.49f);
+  if (yuv_src) {
+    src_bytes = ((x3 & ~1) << 1) + 4;
+  } else {
+    src_bytes = x3 * spxsize + dpxsize;
+  }
+  if (!blt_area_valid(src_start, src_bytes, y3 + 1, spitch, 1)) {
+    BX_ERROR(("skip address wrap during blt_screen_to_screen_stretch()"));
+    BLT.busy = 0;
+    return;
+  }
+  BX_LOCK(render_mutex);
   y2 = 0;
   nrows = h1;
   do {
     dst_ptr1 = dst_ptr;
     x2 = 0;
     for (dx = BLT.dst_x; dx < (BLT.dst_x + w1); dx++) {
-      if (blt_clip_check(dx, dy)) {
+      if (blt_clip_check(dx, dy) && blt_ptr_valid(dst_ptr1, dpxsize)) {
         x3 = (int)((double)x2 / fx + 0.49f);
         y3 = (int)((double)y2 / fy + 0.49f);
         if (yuv_src) {
@@ -3347,7 +3434,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
         } else if (BLT.src_tiled) {
           sx1 = x3 << 1;
           soffset = BLT.src_base + (sx1 & 127) + ((sx1 >> 7) * 128 * 32) + ((y3 & 31) * 128) + (y3 >> 5) * abs(spitch) * 128 * 32;
-          src_ptr1 = &v->fbi.ram[soffset];
+          src_ptr1 = &v->fbi.ram[soffset & v->fbi.mask];
 #endif
         } else {
           src_ptr1 = src_ptr + (y3 * spitch + x3 * spxsize);
@@ -3359,7 +3446,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
         if (BLT.dst_tiled) {
           dx1 = dx << 1;
           doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((y2 & 31) * 128) + (y2 >> 5) * abs(dpitch) * 128 * 32;
-          dst_ptr1 = &v->fbi.ram[doffset];
+          dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
         }
 #endif
         if (colorkey_en & 2) {
@@ -3429,12 +3516,12 @@ void bx_banshee_c::blt_host_to_screen()
     }
     dst_ptr1 = dst_ptr;
     for (x = BLT.dst_x; x < (BLT.dst_x + w); x++) {
-      if (blt_clip_check(x, y)) {
+      if (blt_clip_check(x, y) && blt_ptr_valid(dst_ptr1, dpxsize)) {
 #ifdef BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dx1 = x << 1;
           doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * dpitch * 128 * 32;
-          dst_ptr1 = &v->fbi.ram[doffset];
+          dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
         }
 #endif
         if (srcfmt == 0) {
@@ -3586,12 +3673,12 @@ void bx_banshee_c::blt_host_to_screen_pattern()
     }
     dst_ptr1 = dst_ptr;
     for (dx = BLT.dst_x; dx < (BLT.dst_x + w); dx++) {
-      if (blt_clip_check(dx, dy)) {
+      if (blt_clip_check(dx, dy) && blt_ptr_valid(dst_ptr1, dpxsize)) {
 #ifdef BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dx1 = dx << 1;
           doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((dy & 31) * 128) + (dy >> 5) * dpitch * 128 * 32;
-          dst_ptr1 = &v->fbi.ram[doffset];
+          dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
         }
 #endif
         if (srcfmt == 0) {
@@ -3720,7 +3807,8 @@ void bx_banshee_c::blt_host_to_screen_stretch()
       y3 = (int)((double)y2 / fy + 0.49f);
       // source pixel must be inside the received launch area data
       soffset = BLT.h2s_pxstart + y3 * spitch + x3 * dpxsize;
-      if (blt_clip_check(dx, dy) && (soffset >= 0) && ((soffset + dpxsize) <= (int)BLT.laidx)) {
+      if (blt_clip_check(dx, dy) && blt_ptr_valid(dst_ptr1, dpxsize) &&
+          (soffset >= 0) && ((soffset + dpxsize) <= (int)BLT.laidx)) {
         src_ptr1 = src_ptr + soffset;
         if (colorkey_en & 1) {
           rop = blt_colorkey_check(src_ptr1, dpxsize, 0);
@@ -3729,7 +3817,7 @@ void bx_banshee_c::blt_host_to_screen_stretch()
         if (BLT.dst_tiled) {
           dx1 = dx << 1;
           doffset = BLT.dst_base + (dx1 & 127) + ((dx1 >> 7) * 128 * 32) + ((dy & 31) * 128) + (dy >> 5) * dpitch * 128 * 32;
-          dst_ptr1 = &v->fbi.ram[doffset];
+          dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
         }
 #endif
         if (colorkey_en & 2) {
@@ -3818,12 +3906,13 @@ void bx_banshee_c::blt_line(bool pline)
   y = y0;
 
   for (i = 0; i < (numpixels - 1); i++) {
-    if (blt_clip_check(x, y)) {
+    if (blt_clip_check(x, y) &&
+        blt_ptr_valid(dst_ptr + y * dpitch + x * dpxsize, dpxsize)) {
 #ifdef BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
         dx = x << 1;
         doffset = BLT.dst_base + (dx & 127) + ((dx >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * dpitch * 128 * 32;
-        dst_ptr1 = &v->fbi.ram[doffset];
+        dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
       } else
 #endif
       {
@@ -3862,7 +3951,8 @@ void bx_banshee_c::blt_line(bool pline)
   }
 
   if (!pline) {
-    if (blt_clip_check(x1, y1)) {
+    if (blt_clip_check(x1, y1) &&
+        blt_ptr_valid(dst_ptr + y1 * dpitch + x1 * dpxsize, dpxsize)) {
       dst_ptr1 = dst_ptr + y1 * dpitch + x1 * dpxsize;
       if (colorkey_en & 2) {
         rop = blt_colorkey_check(dst_ptr1, dpxsize, 1);
@@ -4009,12 +4099,12 @@ void bx_banshee_c::blt_polygon_fill(bool force)
       }
       dst_ptr1 = dst_ptr + y * dpitch + x0 * dpxsize;
       for (x = x0; x < x1; x++) {
-        if (blt_clip_check(x, y)) {
+        if (blt_clip_check(x, y) && blt_ptr_valid(dst_ptr1, dpxsize)) {
 #ifdef BANSHEE_TILED_FB
           if (BLT.dst_tiled) {
             dx = x << 1;
             doffset = BLT.dst_base + (dx & 127) + ((dx >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * dpitch * 128 * 32;
-            dst_ptr1 = &v->fbi.ram[doffset];
+            dst_ptr1 = &v->fbi.ram[doffset & v->fbi.mask];
           }
 #endif
           if (colorkey_en & 2) {
