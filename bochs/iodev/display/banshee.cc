@@ -418,6 +418,8 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
   Bit8u *cpat0, *cpat1, *tile_ptr, *tile_ptr2, *vid_ptr;
   Bit8u ccode, pbits, pval0, pval1;
   Bit32u colour = 0, start;
+  Bit64u voffset;
+  Bit8u black[4] = {0, 0, 0, 0};
   Bit16u index, pitch;
   Bit16u hwcx = v->banshee.hwcursor.x;
   Bit16u hwcy = v->banshee.hwcursor.y;
@@ -429,6 +431,10 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
   Bit16u x0, y0, x1, y1;
 #endif
 
+  // the 64x64x2 bit cursor pattern (1 KB) must be inside the frame buffer
+  if (v->banshee.hwcursor.addr > (v->fbi.mask + 1 - 1024)) {
+    return;
+  }
   if (info->snapshot_mode) {
     tile_ptr = bx_gui->get_snapshot_buffer();
     w = s.vdraw.width;
@@ -462,7 +468,8 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
       x0 += ((offset % pitch) << 7);
       y0 += ((offset / pitch) << 5);
 #else
-      pitch <<= 7;
+      // tiled stride: 7-bit number of tiles (128 bytes wide)
+      pitch = (pitch & 0x7f) << 7;
 #endif
     }
 
@@ -521,12 +528,18 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
         } else {
           if (v->banshee.half_mode) {
             if (v->banshee.double_width) {
-              vid_ptr = disp_ptr + (y >> 1) * pitch + (x >> 1) * (v->banshee.disp_bpp >> 3);
+              voffset = (Bit64u)(y >> 1) * pitch + (x >> 1) * (v->banshee.disp_bpp >> 3);
             } else {
-              vid_ptr = disp_ptr + (y >> 1) * pitch + x * (v->banshee.disp_bpp >> 3);
+              voffset = (Bit64u)(y >> 1) * pitch + x * (v->banshee.disp_bpp >> 3);
             }
           } else {
-            vid_ptr = disp_ptr + y * pitch + x * (v->banshee.disp_bpp >> 3);
+            voffset = (Bit64u)y * pitch + x * (v->banshee.disp_bpp >> 3);
+          }
+          // pixels outside of the frame buffer are black
+          if ((start + voffset) > (v->fbi.mask - 3)) {
+            vid_ptr = black;
+          } else {
+            vid_ptr = disp_ptr + voffset;
           }
           switch (v->banshee.disp_bpp) {
             case 8:
@@ -620,7 +633,7 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
   Bit32u value = 0;
   unsigned ox, oy;
   Bit16s r = 0, g = 0, b = 0;
-  Bit8u *vid_ptr, data[4], px;
+  Bit8u data[4], px;
   Bit16s Y[2];
   Bit8s U, V;
 
@@ -628,10 +641,11 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
   oy = (unsigned)((double)(yc - v->banshee.overlay.y0) * v->banshee.overlay.fy);
   px = ox & 1;
   ox &= ~1;
-  vid_ptr = &v->fbi.ram[v->banshee.overlay.start & v->fbi.mask] + (ox << 1)
-            + (oy * v->banshee.overlay.pitch);
+  // the overlay address wraps at the end of the frame buffer
+  Bit64u offset = (Bit64u)(v->banshee.overlay.start & v->fbi.mask) + (ox << 1) +
+                  (Bit64u)oy * v->banshee.overlay.pitch;
   for (unsigned i = 0; i < 4; i++) {
-    data[i] = *(vid_ptr + i);
+    data[i] = v->fbi.ram[(offset + i) & v->fbi.mask];
   }
   if ((v->banshee.overlay.format == 5) || (v->banshee.overlay.format == 6)) {
     if (v->banshee.overlay.format == 5) {
@@ -747,8 +761,9 @@ bool bx_banshee_c::update(void)
     start = v->banshee.io[io_vidDesktopStartAddr];
     pitch = v->banshee.io[io_vidDesktopOverlayStride] & 0x7fff;
 #ifndef BANSHEE_TILED_FB
+    // tiled stride: 7-bit number of tiles (128 bytes wide)
     if (v->banshee.desktop_tiled) {
-      pitch <<= 7;
+      pitch = (pitch & 0x7f) << 7;
     }
 #endif
     if (v->banshee.overlay.enabled) {
@@ -756,7 +771,7 @@ bool bx_banshee_c::update(void)
       v->banshee.overlay.pitch = (v->banshee.io[io_vidDesktopOverlayStride] >> 16) & 0x7fff;
 #ifndef BANSHEE_TILED_FB
       if (v->banshee.overlay_tiled) {
-        v->banshee.overlay.pitch <<= 7;
+        v->banshee.overlay.pitch = (v->banshee.overlay.pitch & 0x7f) << 7;
       }
 #endif
     }
@@ -1388,7 +1403,7 @@ void bx_banshee_c::write(Bit32u address, Bit32u value, unsigned io_len)
         x0 = (v->banshee.hwcursor.x < 63) ? 0 : (v->banshee.hwcursor.x - 63);
         y0 = (v->banshee.hwcursor.y < 63) ? 0 : (v->banshee.hwcursor.y - 63);
         if (v->banshee.double_width) {
-          theVoodooVga->redraw_area(x0 << 1, y0, 64, 64);
+          theVoodooVga->redraw_area(x0 << 1, y0, 128, 64);
         } else {
           theVoodooVga->redraw_area(x0, y0, 64, 64);
         }
@@ -1421,7 +1436,7 @@ void bx_banshee_c::write(Bit32u address, Bit32u value, unsigned io_len)
         x0 = (v->banshee.hwcursor.x < 63) ? 0 : (v->banshee.hwcursor.x - 63);
         y0 = (v->banshee.hwcursor.y < 63) ? 0 : (v->banshee.hwcursor.y - 63);
         if (v->banshee.double_width) {
-          theVoodooVga->redraw_area(x0 << 1, y0, 64, 64);
+          theVoodooVga->redraw_area(x0 << 1, y0, 128, 64);
         } else {
           theVoodooVga->redraw_area(x0, y0, 64, 64);
         }
@@ -1436,14 +1451,14 @@ void bx_banshee_c::write(Bit32u address, Bit32u value, unsigned io_len)
         x0 = (prev_hwcx < 63) ? 0 : (prev_hwcx - 63);
         y0 = (prev_hwcy < 63) ? 0 : (prev_hwcy - 63);
         if (v->banshee.double_width) {
-          theVoodooVga->redraw_area(x0 << 1, y0, 64, 64);
+          theVoodooVga->redraw_area(x0 << 1, y0, 128, 64);
         } else {
           theVoodooVga->redraw_area(x0, y0, 64, 64);
         }
         x0 = (v->banshee.hwcursor.x < 63) ? 0 : (v->banshee.hwcursor.x - 63);
         y0 = (v->banshee.hwcursor.y < 63) ? 0 : (v->banshee.hwcursor.y - 63);
         if (v->banshee.double_width) {
-          theVoodooVga->redraw_area(x0 << 1, y0, 64, 64);
+          theVoodooVga->redraw_area(x0 << 1, y0, 128, 64);
         } else {
           theVoodooVga->redraw_area(x0, y0, 64, 64);
         }
@@ -1624,14 +1639,14 @@ void bx_banshee_c::mem_read(bx_phy_address addr, unsigned len, void *data)
 #ifdef BANSHEE_TILED_FB
       offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
-      pitch <<= 7;
+      pitch = (pitch & 0x7f) << 7;
       offset = v->fbi.lfb_base + y * pitch + x;
 #endif
     }
     offset &= v->fbi.mask;
     value = 0;
     for (i = 0; i < len; i++) {
-      value |= ((Bit64u)v->fbi.ram[offset + i] << (i*8));
+      value |= ((Bit64u)v->fbi.ram[(offset + i) & v->fbi.mask] << (i*8));
     }
   }
   switch (len) {
@@ -1777,7 +1792,7 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
     tiled_xy = true;
     offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
-    pitch <<= 7;
+    pitch = (pitch & 0x7f) << 7;
     offset = v->fbi.lfb_base + y * pitch + x;
 #endif
   }
@@ -1785,7 +1800,17 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
   BX_LOCK(render_mutex);
   for (i = 0; i < len; i++) {
     value8 = (value >> (i * 8)) & 0xff;
-    v->fbi.ram[offset + i] = value8;
+    v->fbi.ram[(offset + i) & v->fbi.mask] = value8;
+  }
+  // a write into the 1 KB cursor pattern changes the cursor shape
+  if (v->banshee.hwcursor.enabled && ((offset - v->banshee.hwcursor.addr) < 1024)) {
+    unsigned cx0 = (v->banshee.hwcursor.x < 63) ? 0 : (v->banshee.hwcursor.x - 63);
+    unsigned cy0 = (v->banshee.hwcursor.y < 63) ? 0 : (v->banshee.hwcursor.y - 63);
+    if (v->banshee.double_width) {
+      theVoodooVga->redraw_area(cx0 << 1, cy0, 128, 64);
+    } else {
+      theVoodooVga->redraw_area(cx0, cy0, 64, 64);
+    }
   }
   if ((offset >= start) && (pitch > 0)) {
     if ((v->banshee.io[io_vidProcCfg] & 0x181) == 0x101) {
@@ -2506,12 +2531,12 @@ void bx_banshee_c::blt_complete()
 #ifndef BANSHEE_TILED_FB
   if ((v->banshee.io[io_vidProcCfg] & 0x181) == 0x101) {
     if (v->banshee.overlay_tiled) {
-      vpitch <<= 7;
+      vpitch = (vpitch & 0x7f) << 7;
     }
 
   } else {
     if (v->banshee.desktop_tiled) {
-      vpitch <<= 7;
+      vpitch = (vpitch & 0x7f) << 7;
     }
   }
 #endif
