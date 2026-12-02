@@ -561,7 +561,8 @@ void bx_geforce_c::redraw_area_d(Bit32s x0, Bit32s y0, Bit32u width, Bit32u heig
   if (x0 + (Bit32s)width <= 0 || y0 + (Bit32s)height <= 0)
     return;
 
-  if (!BX_GEFORCE_THIS crtc.reg[0x28]) {
+  // CR28 bit 7 (slave mode) is ignored like in update()
+  if (!(BX_GEFORCE_THIS crtc.reg[0x28] & 0x7f)) {
     BX_GEFORCE_THIS bx_vgacore_c::redraw_area(x0, y0, width, height);
     return;
   }
@@ -774,7 +775,7 @@ Bit8u bx_geforce_c::mem_read(bx_phy_address addr)
     return BX_GEFORCE_THIS s.memory[offset];
   }
 
-  if (!BX_GEFORCE_THIS crtc.reg[0x28])
+  if (!(BX_GEFORCE_THIS crtc.reg[0x28] & 0x7f))
     return BX_GEFORCE_THIS bx_vgacore_c::mem_read(addr);
 
   if (addr >= 0xA0000 && addr <= 0xAFFFF) {
@@ -808,7 +809,7 @@ void bx_geforce_c::mem_write(bx_phy_address addr, Bit8u value)
     return;
   }
 
-  if (!BX_GEFORCE_THIS crtc.reg[0x28]) {
+  if (!(BX_GEFORCE_THIS crtc.reg[0x28] & 0x7f)) {
     BX_GEFORCE_THIS bx_vgacore_c::mem_write(addr, value);
     return;
   }
@@ -1067,7 +1068,11 @@ void bx_geforce_c::svga_write(Bit32u address, Bit32u value, unsigned io_len)
         BX_GEFORCE_THIS svga_needs_update_mode = 1;
       }
       if (BX_GEFORCE_THIS crtc.index <= VGA_CRTC_MAX) {
-        BX_GEFORCE_THIS crtc.reg[BX_GEFORCE_THIS crtc.index] = value;
+        VGA_WRITE(address,value,io_len);
+        // CR00-CR07 keep their value while write protected (CR11 bit 7)
+        BX_GEFORCE_THIS crtc.reg[BX_GEFORCE_THIS crtc.index] =
+          BX_GEFORCE_THIS s.CRTC.reg[BX_GEFORCE_THIS crtc.index];
+        return;
       } else {
         BX_GEFORCE_THIS svga_write_crtc(address, BX_GEFORCE_THIS crtc.index, value);
         if (BX_GEFORCE_THIS crtc.index == 0x25 ||
@@ -1402,6 +1407,19 @@ void bx_geforce_c::update(void)
     return;
 
   BX_GEFORCE_THIS svga_needs_update_tile = 0;
+
+  // the displayed area must be inside the video memory (pel panning adds
+  // up to 7 bytes per row)
+  if (BX_GEFORCE_THIS svga_dispbpp != 4) {
+    unsigned rows = BX_GEFORCE_THIS s.y_doublescan ? ((height + 1) >> 1) : height;
+    unsigned rowbytes = (BX_GEFORCE_THIS svga_double_width ? (width >> 1) : width) *
+                        (BX_GEFORCE_THIS svga_bpp >> 3) + 7;
+    if (((Bit64u)BX_GEFORCE_THIS disp_offset + (Bit64u)(rows - 1) * pitch + rowbytes) >
+        BX_GEFORCE_THIS s.memsize) {
+      BX_ERROR(("skip address wrap during update()"));
+      return;
+    }
+  }
 
   unsigned xc, yc, xti, yti, hp;
   unsigned r, c, w, h, x, y;
@@ -2321,7 +2339,7 @@ void bx_geforce_c::dma_copy(Bit32u dst_obj, Bit32u dst_addr,
     if (dst_flags & 0x00020000)
       DEV_MEM_WRITE_PHYSICAL(dst_addr_abs, chunk_bytes, buffer);
     else
-      memcpy(BX_GEFORCE_THIS s.memory + dst_addr_abs, buffer, chunk_bytes);
+      memcpy(BX_GEFORCE_THIS s.memory + (dst_addr_abs & BX_GEFORCE_THIS memsize_mask), buffer, chunk_bytes);
     dst_addr += chunk_bytes;
     src_addr += chunk_bytes;
     bytes_left -= chunk_bytes;
@@ -2358,7 +2376,8 @@ Bit32u bx_geforce_c::ramfc_read32(Bit32u chid, Bit32u offset)
 void bx_geforce_c::ramht_lookup(Bit32u handle, Bit32u chid, Bit32u* object, Bit8u* engine)
 {
   Bit32u ramht_addr = (BX_GEFORCE_THIS fifo_ramht & 0xFFF) << 8;
-  Bit32u ramht_bits = ((BX_GEFORCE_THIS fifo_ramht >> 16) & 0xFF) + 9;
+  // RAMHT size field: 0 = 4K, 1 = 8K, 2 = 16K, 3 = 32K
+  Bit32u ramht_bits = ((BX_GEFORCE_THIS fifo_ramht >> 16) & 0x3) + 9;
   Bit32u ramht_size = 1 << ramht_bits << 3;
 
   Bit32u hash = 0;
@@ -8207,6 +8226,11 @@ void bx_geforce_c::d3d_mh_vertex_data_array_format(gf_channel* ch, Bit32u cls, B
   if (!ch->d3d_vertex_data_array_format_dx[i]) {
     ch->d3d_vertex_data_array_format_type[i] = param & 0xf;
     ch->d3d_vertex_data_array_format_size[i] = (param >> 4) & 0xf;
+    if (ch->d3d_vertex_data_array_format_size[i] > 4) {
+      BX_ERROR(("vertex attribute %d with %d components, using 4", i,
+                ch->d3d_vertex_data_array_format_size[i]));
+      ch->d3d_vertex_data_array_format_size[i] = 4;
+    }
   } else {
     Bit32u dxtype = param & 0xff;
     if (dxtype == 0x44) {
@@ -8471,6 +8495,10 @@ void bx_geforce_c::d3d_mh_texture(gf_channel* ch, Bit32u cls, Bit32u method, Bit
       tex->size_log[0] = (param >> 20) & 0xf;
       tex->size_log[1] = (param >> 24) & 0xf;
       tex->size_log[2] = (param >> 28) & 0xf;
+    }
+    if (tex->levels == 0) {
+      BX_ERROR(("Texture with 0 mipmap levels, using 1"));
+      tex->levels = 1;
     }
     d3d_texture_process_format(tex);
     texture_update_size(tex, cls);
@@ -9637,7 +9665,7 @@ Bit32u bx_geforce_c::register_read32(Bit32u address)
   else if (address == 0x1140)
     value = BX_GEFORCE_THIS bus_intr_en;
   else if (address >= 0x1800 && address < 0x1900) {
-    Bit32u offset = address - 0x1800;
+    Bit32u offset = (address - 0x1800) & 0xfc;
     value = 
       (BX_GEFORCE_THIS pci_conf[offset + 0] << 0) |
       (BX_GEFORCE_THIS pci_conf[offset + 1] << 8) |
@@ -9701,7 +9729,9 @@ Bit32u bx_geforce_c::register_read32(Bit32u address)
     else
       offset = address - 0x90000;
     Bit32u index = offset / 8;
-    if (offset % 8 == 0)
+    if (index >= GEFORCE_CACHE1_SIZE)
+      value = 0;
+    else if (offset % 8 == 0)
       value = BX_GEFORCE_THIS fifo_cache1_method[index];
     else
       value = BX_GEFORCE_THIS fifo_cache1_data[index];
@@ -9896,7 +9926,8 @@ void bx_geforce_c::register_write32(Bit32u address, Bit32u value)
   } else if (address == 0x200) {
     BX_GEFORCE_THIS mc_enable = value;
   } else if (address >= 0x1800 && address < 0x1900) {
-    BX_GEFORCE_THIS pci_write_handler(address - 0x1800, value, 4);
+    // PCI configuration space mirror: same handling as a configuration write
+    BX_GEFORCE_THIS pci_write_handler_common((address - 0x1800) & 0xfc, value, 4);
   } else if (address == 0x1100) {
     BX_GEFORCE_THIS bus_intr &= ~value;
     update_irq_level();
