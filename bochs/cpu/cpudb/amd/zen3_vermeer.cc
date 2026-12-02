@@ -294,8 +294,8 @@ Bit32u zen3_vermeer_t::get_svm_extensions_bitmask(void) const
   // * [16:16] Virtualize the Global Interrupt Flag
   // * [17:17] GMET: Guest Mode Execution Trap
   //   [18:18] x2AVIC
-  // ! [19:19] SSSCheck: SVM supervisor shadow stack restrictions
-  // ! [20:20] SPEC_CTRL virtualization
+  // * [19:19] SSSCheck: SVM supervisor shadow stack restrictions
+  // * [20:20] SPEC_CTRL virtualization
   //   [21:21] ROGPT: Read-Only Guest Page Table feature support
   //   [22:22] Reserved
   //   [23:23] HOST MCE Override

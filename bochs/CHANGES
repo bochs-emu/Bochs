@@ -1,6 +1,6 @@
 Changes after Bochs 3.1 release:
 
-(up to date with commits done till 29 Nov 2026)
+(up to date with commits done till 2 Dec 2026)
 
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
@@ -131,6 +131,10 @@ Changes after Bochs 3.1 release:
     - Screen-to-screen BLT with pattern ROP uses the right pattern row for each line, aligned to the destination
     - Fixed host heap over-read in host-to-screen stretch BLT and emulator hang on zero sized stretch BLT
     - DAC palette data reads return the palette entry (returned the last written value and overwrote the palette entry)
+    - Dashed lines use the full 32-bit stipple pattern, also for the end pixel
+    - Hardware cursor is redrawn when the guest changes its shape
+    - Double width modes keep the right screen width when the mode is enabled again or after restore
+    - Fixed crash when a 2D BLT command is continued after restoring a saved state
   - Cirrus
     - Fixed guest-to-host stack buffer overflow in color expand video-to-video BitBLT
     - Reject BitBLT operations crossing the video memory boundaries
@@ -170,7 +174,7 @@ Changes after Bochs 3.1 release:
       - #1005: Implement LIT and TIMESWTEX pixel shader operations (shading in marble and bump mapping demos with NV35)
       - #1012: Add Direct3D stencil operation values (stencil buffer demos with NV40)
       - #1017: Implement register combiners bias and scale (shadows in shadow mapping demo with NV20 and NV35)
-      - #1026, #1029, #1031: Faster vertex / pixel shader processing (shader cache) and VRAM access (20-25% speedup in 3D demos)
+      - #1026, #1029, #1031, #1034: Faster vertex / pixel shader processing (shader cache) and VRAM access (14-25% speedup per change in 3D demos)
   - Hard drive / HD image
     - VVFAT: Fixed LongName handling in vvfat disks
     - VVFAT: Adding path prefix "fat32:" forces using FAT32 file system
@@ -325,6 +329,7 @@ Changes after Bochs 3.1 release:
     - Save/restore: failures while saving the simulation state are reported instead of being ignored, restore
       fails if a data file is missing (guest resumed with zeroed RAM) (#985)
     - Save/restore: negative signed values keep their sign bit (guest TSC jumped by 2^63, older Linux hang) (#964)
+    - Builds without plugins: fixed crash or PANIC after loading a Banshee / Voodoo3 configuration twice
 
 - GUI and display libraries
   - All guis
