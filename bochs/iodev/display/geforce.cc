@@ -9966,9 +9966,10 @@ void bx_geforce_c::register_write32(Bit32u address, Bit32u value)
   } else if (address == 0x322c) {
     BX_GEFORCE_THIS fifo_cache1_dma_instance = value;
   } else if (address == 0x3240) {
-    BX_GEFORCE_THIS fifo_cache1_dma_put = value;
+    // pushbuffer pointers are dword aligned
+    BX_GEFORCE_THIS fifo_cache1_dma_put = value & ~3;
   } else if (address == 0x3244) {
-    BX_GEFORCE_THIS fifo_cache1_dma_get = value;
+    BX_GEFORCE_THIS fifo_cache1_dma_get = value & ~3;
   } else if (address == 0x3248) {
     BX_GEFORCE_THIS fifo_cache1_ref_cnt = value;
   } else if (address == 0x3250) {
@@ -10146,9 +10147,9 @@ void bx_geforce_c::register_write32(Bit32u address, Bit32u value)
       if (offset == 0x40) {
         Bit32u curchid = BX_GEFORCE_THIS fifo_cache1_push1 & 0x1F;
         if (curchid == chid)
-          BX_GEFORCE_THIS fifo_cache1_dma_put = value;
+          BX_GEFORCE_THIS fifo_cache1_dma_put = value & ~3;
         else
-          ramfc_write32(chid, 0x0, value);
+          ramfc_write32(chid, 0x0, value & ~3);
         fifo_process(chid);
       }
     } else if (address >= 0x800000 && address < 0xA00000) {
