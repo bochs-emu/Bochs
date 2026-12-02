@@ -801,7 +801,8 @@ bool bx_banshee_c::update(void)
     }
 #endif
     Bit8u *disp_ptr = &v->fbi.ram[start];
-    if ((start + pitch * (riHeight - 1) + riWidth) > (v->fbi.mask + 1)) {
+    // the last row ends riWidth pixels after its start
+    if ((start + (Bit64u)pitch * (riHeight - 1) + riWidth * (bpp >> 3)) > (v->fbi.mask + 1)) {
       BX_ERROR(("skip address wrap during update() (start = 0x%08x)", start));
       BX_UNLOCK(render_mutex);
       return false;
@@ -2076,6 +2077,11 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       break;
     case blt_dstFormat:
       BLT.dst_fmt = (BLT.reg[reg] >> 16) & 0x07;
+      if (BLT.dst_fmt > 5) {
+        // reserved format: would give 5 or 6 bytes per pixel
+        BX_ERROR(("2D: reserved destination format %d, using 32 bpp", BLT.dst_fmt));
+        BLT.dst_fmt = 5;
+      }
       if (BLT.dst_tiled) {
 #ifdef BANSHEE_TILED_FB
         BLT.dst_pitch = (BLT.reg[reg] & 0x7f);
@@ -2164,7 +2170,8 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       old_cmd = BLT.cmd;
       BLT.cmd = (value & 0x0f);
       BLT.immed = (value >> 8) & 1;
-      BLT.x_dir = (value >> 14) & 1;
+      // X direction only applies to screen-to-screen blits
+      BLT.x_dir = (BLT.cmd == 1) && ((value >> 14) & 1);
       // The specs say: Y direction only applies to screen-to-screen and
       // host-to-screen blits (not to stretch blits, fills, lines and polygons)
       // UNDOCUMENTED: Original Banshee driver for Win95 draws stretched icons
@@ -3091,7 +3098,7 @@ void bx_banshee_c::blt_screen_to_screen()
           if (colorkey_en & 2) {
             rop = blt_colorkey_check(dst_ptr1, abs(dpxsize), 1);
           }
-          BLT.rop_fn[rop](dst_ptr1, color, dpitch, dpxsize, abs(dpxsize), 1);
+          BLT.rop_fn[rop](dst_ptr1 + bkw_adj, color + bkw_adj, dpitch, dpxsize, abs(dpxsize), 1);
         }
         smask >>= 1;
         if (smask == 0) {
@@ -3133,10 +3140,10 @@ void bx_banshee_c::blt_screen_to_screen()
       ncols = w;
       do {
 #ifdef BX_LITTLE_ENDIAN
-        BLT.rop_fn[0](dst_ptr1, (Bit8u*)&v->fbi.pen[*(Bit16u*)src_ptr1], dpitch, spitch, abs(dpxsize), 1);
+        BLT.rop_fn[0](dst_ptr1 + bkw_adj, (Bit8u*)&v->fbi.pen[*(Bit16u*)src_ptr1] + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
 #else
         Bit32u color32 = bx_bswap32(v->fbi.pen[bx_bswap16(*(Bit16u*)src_ptr1)]);
-        BLT.rop_fn[0](dst_ptr1, (Bit8u*)&color32, dpitch, spitch, abs(dpxsize), 1);
+        BLT.rop_fn[0](dst_ptr1 + bkw_adj, (Bit8u*)&color32 + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
 #endif
         src_ptr1 += spxsize;
         dst_ptr1 += dpxsize;
@@ -3154,7 +3161,7 @@ void bx_banshee_c::blt_screen_to_screen()
       do {
         src_val = blt_yuv_conversion(src_ptr, x, y, spitch, BLT.src_fmt, dpxsize);
         src_ptr1 = (Bit8u*)&src_val;
-        BLT.rop_fn[0](dst_ptr1, src_ptr1, dpitch, spitch, abs(dpxsize), 1);
+        BLT.rop_fn[0](dst_ptr1 + bkw_adj, src_ptr1 + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
         dst_ptr1 += dpxsize;
         x++;
       } while (--ncols);
@@ -3277,7 +3284,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
       if (patmono) {
         pat_ptr1 = pat_ptr + patline;
       } else {
-        pat_ptr1 = pat_ptr + patline * dpxsize * 8;
+        pat_ptr1 = pat_ptr + patline * abs(dpxsize) * 8;
       }
     } else {
       pat_ptr1 = pat_ptr;
@@ -3315,7 +3322,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
           bx_ternary_rop(BLT.rop[rop], dst_ptr1, src_ptr1, patcolor, abs(dpxsize));
         }
       } else {
-        pat_ptr2 = pat_ptr1 + ((px + BLT.patsx) & 7) * dpxsize;
+        pat_ptr2 = pat_ptr1 + ((px + BLT.patsx) & 7) * abs(dpxsize);
         patcolor = pat_ptr2;
         if (colorkey_en & 1) {
           rop = blt_colorkey_check(src_ptr1, abs(dpxsize), 0);
