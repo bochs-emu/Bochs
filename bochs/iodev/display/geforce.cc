@@ -514,7 +514,7 @@ void bx_geforce_c::register_state(void)
 void bx_geforce_c::after_restore_state(void)
 {
   bx_pci_device_c::after_restore_pci_state();
-  if (BX_GEFORCE_THIS crtc.reg[0x28] == 0x00) {
+  if (!(BX_GEFORCE_THIS crtc.reg[0x28] & 0x7f)) {
     BX_GEFORCE_THIS bx_vgacore_c::after_restore_state();
   } else {
     BX_GEFORCE_THIS svga_needs_update_mode = 1;
