@@ -4059,16 +4059,18 @@ void voodoo_reset_state(void)
   v->fbi.swaps_pending = 0;
   v->fbi.vblank_swap_pending = 0;
   BX_UNLOCK(fifo_mutex);
-  BX_LOCK(cmdfifo_mutex);
-  for (i = 0; i < 2; i++) {
-    v->fbi.cmdfifo[i].enabled = 0;
-    v->fbi.cmdfifo[i].cmd_ready = 0;
-    v->fbi.cmdfifo[i].depth = 0;
-    v->fbi.cmdfifo[i].depth_needed = ~0;
-    v->fbi.cmdfifo[i].holes = 0;
-    v->fbi.cmdfifo[i].jsr = 0;
+  if (v->type != VOODOO_1) {
+    BX_LOCK(cmdfifo_mutex);
+    for (i = 0; i < 2; i++) {
+      v->fbi.cmdfifo[i].enabled = 0;
+      v->fbi.cmdfifo[i].cmd_ready = 0;
+      v->fbi.cmdfifo[i].depth = 0;
+      v->fbi.cmdfifo[i].depth_needed = ~0;
+      v->fbi.cmdfifo[i].holes = 0;
+      v->fbi.cmdfifo[i].jsr = 0;
+    }
+    BX_UNLOCK(cmdfifo_mutex);
   }
-  BX_UNLOCK(cmdfifo_mutex);
   memset(v->reg, 0, sizeof(v->reg));
   v->reg[fbiInit0].u = (1 << 4) | (0x10 << 6);
   v->reg[fbiInit1].u = (1 << 1) | (1 << 8) | (1 << 12) | (2 << 20);
