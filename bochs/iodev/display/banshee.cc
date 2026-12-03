@@ -3122,7 +3122,7 @@ void bx_banshee_c::blt_screen_to_screen()
           rop = blt_colorkey_check(src_ptr1, abs(dpxsize), 0);
         }
         if (colorkey_en & 2) {
-          rop |= blt_colorkey_check(dst_ptr1, abs(dpxsize), 1);
+          rop = (rop & 2) | blt_colorkey_check(dst_ptr1, abs(dpxsize), 1);
         }
         BLT.rop_fn[rop](dst_ptr1 + bkw_adj, src_ptr1 + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
         src_ptr1 += dpxsize;
@@ -3328,7 +3328,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
           rop = blt_colorkey_check(src_ptr1, abs(dpxsize), 0);
         }
         if (colorkey_en & 2) {
-          rop |= blt_colorkey_check(dst_ptr1, abs(dpxsize), 1);
+          rop = (rop & 2) | blt_colorkey_check(dst_ptr1, abs(dpxsize), 1);
         }
         bx_ternary_rop(BLT.rop[rop], dst_ptr1, src_ptr1, patcolor, abs(dpxsize));
       }
@@ -3457,7 +3457,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
         }
 #endif
         if (colorkey_en & 2) {
-          rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+          rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
         }
         BLT.rop_fn[rop](dst_ptr1, src_ptr1, dpitch, dpxsize, dpxsize, 1);
       }
@@ -3562,7 +3562,7 @@ void bx_banshee_c::blt_host_to_screen()
               scolor[0] = (b >> 3) | ((g & 0x1c) << 3);
               scolor[1] = (g >> 5) | (r & 0xf8);
               if (colorkey_en & 2) {
-                rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+                rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
               }
               BLT.rop_fn[rop](dst_ptr1, scolor, dpitch, dpxsize, dpxsize, 1);
             } else if ((dpxsize == 3) || (dpxsize == 4)) {
@@ -3571,13 +3571,13 @@ void bx_banshee_c::blt_host_to_screen()
               scolor[2] = r;
               scolor[3] = 0;
               if (colorkey_en & 2) {
-                rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+                rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
               }
               BLT.rop_fn[rop](dst_ptr1, scolor, dpitch, dpxsize, dpxsize, 1);
             }
           } else {
             if (colorkey_en & 2) {
-              rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+              rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
             }
             BLT.rop_fn[rop](dst_ptr1, src_ptr1, dpitch, dpxsize, dpxsize, 1);
           }
@@ -3711,7 +3711,7 @@ void bx_banshee_c::blt_host_to_screen_pattern()
               rop = blt_colorkey_check(srccolor, dpxsize, 0);
             }
             if (colorkey_en & 2) {
-              rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+              rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
             }
             bx_ternary_rop(BLT.rop[rop], dst_ptr1, srccolor, patcolor, dpxsize);
           }
@@ -3722,7 +3722,7 @@ void bx_banshee_c::blt_host_to_screen_pattern()
             rop = blt_colorkey_check(srccolor, dpxsize, 0);
           }
           if (colorkey_en & 2) {
-            rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+            rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
           }
           bx_ternary_rop(BLT.rop[rop], dst_ptr1, srccolor, patcolor, dpxsize);
         }
@@ -3828,7 +3828,7 @@ void bx_banshee_c::blt_host_to_screen_stretch()
         }
 #endif
         if (colorkey_en & 2) {
-          rop |= blt_colorkey_check(dst_ptr1, dpxsize, 1);
+          rop = (rop & 2) | blt_colorkey_check(dst_ptr1, dpxsize, 1);
         }
         BLT.rop_fn[rop](dst_ptr1, src_ptr1, dpitch, dpxsize, dpxsize, 1);
       }
@@ -3979,70 +3979,44 @@ void bx_banshee_c::blt_line(bool pline)
   BX_UNLOCK(render_mutex);
 }
 
+// leftmost x of the Bresenham line (x1,y1)-(x2,y2) on row yc, -1 if the
+// line has no pixel on this row (computed directly, without walking the line)
 int calc_line_xpos(int x1, int y1, int x2, int y2, int yc)
 {
-  int i, deltax, deltay, numpixels,
-      d, dinc1, dinc2,
-      x, xinc1, xinc2,
-      y, yinc1, yinc2;
-  int xl = -1;
+  Bit64s deltax, deltay, r, k, kmax;
+  int xinc;
 
   if (x1 == x2) {
-    xl = x1;
-  } else {
-    deltax = abs(x2 - x1);
-    deltay = abs(y2 - y1);
-    if (deltax >= deltay) {
-      numpixels = deltax + 1;
-      d = (deltay << 1) - deltax;
-      dinc1 = deltay << 1;
-      dinc2 = (deltay - deltax) << 1;
-      xinc1 = 1;
-      xinc2 = 1;
-      yinc1 = 0;
-      yinc2 = 1;
-    } else {
-      numpixels = deltay + 1;
-      d = (deltax << 1) - deltay;
-      dinc1 = deltax << 1;
-      dinc2 = (deltax - deltay) << 1;
-      xinc1 = 0;
-      xinc2 = 1;
-      yinc1 = 1;
-      yinc2 = 1;
-    }
-
-    if (x1 > x2) {
-      xinc1 = - xinc1;
-      xinc2 = - xinc2;
-    }
-    if (y1 > y2) {
-      yinc1 = - yinc1;
-      yinc2 = - yinc2;
-    }
-    x = x1;
-    y = y1;
-
-    for (i = 0; i < numpixels; i++) {
-      if (y == yc) {
-        if (xl == -1) {
-          xl = x;
-        } else {
-          if (x < xl) xl = x;
-        }
-      }
-      if (d < 0) {
-        d = d + dinc1;
-        x = x + xinc1;
-        y = y + yinc1;
-      } else {
-        d = d + dinc2;
-        x = x + xinc2;
-        y = y + yinc2;
-      }
-    }
+    return x1;
   }
-  return xl;
+  deltax = abs(x2 - x1);
+  deltay = abs(y2 - y1);
+  xinc = (x1 > x2) ? -1 : 1;
+  // row index along the line
+  r = (y1 > y2) ? (y1 - yc) : (yc - y1);
+  if ((r < 0) || (r > deltay)) {
+    return -1;
+  }
+  if (deltax < deltay) {
+    // one pixel per row, x steps after (2 * deltax * r + deltay) / (2 * deltay)
+    k = (2 * deltax * r + deltay) / (2 * deltay);
+    return x1 + xinc * (int)k;
+  }
+  if (deltay == 0) {
+    return (x1 < x2) ? x1 : x2;
+  }
+  // several pixels per row: pixel k is on row (2 * deltay * k + deltax) / (2 * deltax)
+  if (xinc > 0) {
+    // first pixel of the row
+    k = (2 * deltax * r - deltax + 2 * deltay - 1) / (2 * deltay);
+    if (k < 0) k = 0;
+    return x1 + (int)k;
+  } else {
+    // last pixel of the row
+    kmax = (2 * deltax * (r + 1) - deltax + 2 * deltay - 1) / (2 * deltay) - 1;
+    if (kmax > deltax) kmax = deltax;
+    return x1 - (int)kmax;
+  }
 }
 
 void bx_banshee_c::blt_polygon_fill(bool force)
@@ -4058,7 +4032,8 @@ void bx_banshee_c::blt_polygon_fill(bool force)
   Bit8u colorkey_en = BLT.reg[blt_commandExtra] & 3;
   Bit8u rop = 0, mask, patline;
   Bit8u *color;
-  Bit16u x, y, x0, x1, y0, y1;
+  Bit16u x, y, x0, x1, y0, y1, ymax;
+  Bit16u cx0 = BLT.clipx0[BLT.clip_sel], cx1 = BLT.clipx1[BLT.clip_sel];
 #ifdef BANSHEE_TILED_FB
   Bit32u doffset;
   Bit16u dx;
@@ -4084,7 +4059,11 @@ void bx_banshee_c::blt_polygon_fill(bool force)
     } else {
       y1 = BLT.pgn_r1y;
     }
-    for (y = y0; y < y1; y++) {
+    // only the rows and columns inside the clip window are drawn
+    if (y0 < BLT.clipy0[BLT.clip_sel]) y0 = BLT.clipy0[BLT.clip_sel];
+    ymax = y1;
+    if (ymax > BLT.clipy1[BLT.clip_sel]) ymax = BLT.clipy1[BLT.clip_sel];
+    for (y = y0; y < ymax; y++) {
       x0 = calc_line_xpos(BLT.pgn_l0x, BLT.pgn_l0y, BLT.pgn_l1x, BLT.pgn_l1y, y);
       if (y < BLT.pgn_r0y) {
         x1 = calc_line_xpos(BLT.pgn_l0x, BLT.pgn_l0y, BLT.pgn_r0x, BLT.pgn_r0y, y);
@@ -4092,6 +4071,8 @@ void bx_banshee_c::blt_polygon_fill(bool force)
         x1 = calc_line_xpos(BLT.pgn_r0x, BLT.pgn_r0y, BLT.pgn_r1x, BLT.pgn_r1y, y);
       }
       if (x1 == x0) x1++;
+      if (x0 < cx0) x0 = cx0;
+      if (x1 > cx1) x1 = cx1;
       if (BLT.pattern_blt) {
         if (!patrow0) {
           patline = (y + BLT.patsy) & 7;
