@@ -2478,7 +2478,13 @@ void bx_geforce_c::pixel_operation(gf_channel* ch, Bit32u op,
   if (op == 1) {
     Bit8u rop = ch->rop;
     if (BX_GEFORCE_THIS rop_flags[rop]) {
-      Bit32u i = py % 8 * 8 + px % 8;
+      Bit32u i;
+      if (ch->patt_type_color || ch->patt_shape == 0)
+        i = py % 8 * 8 + px % 8;
+      else if (ch->patt_shape == 1)
+        i = px % 64;
+      else // patt_shape == 2
+        i = py % 64;
       Bit32u patt_color;
       if (ch->patt_type_color)
         patt_color = ch->patt_data_color[i];
