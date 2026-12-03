@@ -2202,19 +2202,30 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
         y_first = yc * BX_VGA_THIS s.y_scanlines;
         mark_scanlines_dirty(x_tileno, y_first);
       } else if (BX_VGA_THIS s.graphics_ctrl.shift_reg == 2) {
-        if (BX_VGA_THIS s.line_offset == 0) // CRTC offset register 0x13 programmed to 0
-          return;
-        x_tileno = (offset % BX_VGA_THIS s.line_offset) * 4 / (X_TILESIZE / 2);
-        if (BX_VGA_THIS s.line_compare < BX_VGA_THIS s.vertical_display_end) {
-          // the lower screen starts at scanline line_compare + 1
-          y_first = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare / BX_VGA_THIS s.y_scanlines + 1) * BX_VGA_THIS s.y_scanlines;
-          mark_scanlines_dirty(x_tileno, y_first);
-        }
-        if (offset >= start_addr) {
-          offset -= start_addr;
-          x_tileno = (offset % BX_VGA_THIS s.line_offset) * 4 / (X_TILESIZE / 2);
-          y_first = (offset / BX_VGA_THIS s.line_offset) * BX_VGA_THIS s.y_scanlines;
-          mark_scanlines_dirty(x_tileno, y_first);
+        if (BX_VGA_THIS s.line_offset > 0) {
+          int pan = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning & 0x0f;
+          int xs;
+          if (BX_VGA_THIS s.line_compare < BX_VGA_THIS s.vertical_display_end) {
+            // the lower screen starts at scanline line_compare + 1
+            xs = (offset % BX_VGA_THIS s.line_offset) * 4;
+            if (!BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
+              xs -= pan;
+            }
+            y_first = ((offset / BX_VGA_THIS s.line_offset) + BX_VGA_THIS s.line_compare / BX_VGA_THIS s.y_scanlines + 1) * BX_VGA_THIS s.y_scanlines;
+            mark_scanlines_dirty((xs < 0) ? 0 : ((unsigned)xs / (X_TILESIZE/2)), y_first);
+            if ((xs > 0) && (pan > 0)) {
+              mark_scanlines_dirty((unsigned)(xs + pan) / (X_TILESIZE/2), y_first);
+            }
+          }
+          if (offset >= start_addr) {
+            offset -= start_addr;
+            xs = (offset % BX_VGA_THIS s.line_offset) * 4 - pan;
+            y_first = (offset / BX_VGA_THIS s.line_offset) * BX_VGA_THIS s.y_scanlines;
+            mark_scanlines_dirty((xs < 0) ? 0 : ((unsigned)xs / (X_TILESIZE/2)), y_first);
+            if ((xs > 0) && (pan > 0)) {
+              mark_scanlines_dirty((unsigned)(xs + pan) / (X_TILESIZE/2), y_first);
+            }
+          }
         }
       } else {
         if (BX_VGA_THIS s.line_offset > 0) {
