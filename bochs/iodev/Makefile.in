@@ -191,6 +191,10 @@ dist-clean: clean
 # and then again with an identical .lo rule.  The .lo rules are used when
 # building plugins.
 ###########################################
+ahci.o: ahci.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
+ ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
+ ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
+ ../gui/gui.h ../pc_system.h pci.h ahci.h hdimage/hdimage.h hdimage/cdrom.h
 acpi.o: acpi.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
  ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
@@ -338,6 +342,10 @@ unmapped.o: unmapped.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h \
 virt_timer.o: virt_timer.@CPP_SUFFIX@ ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../gui/siminterface.h ../gui/paramtree.h \
  ../param_names.h virt_timer.h ../pc_system.h
+ahci.lo: ahci.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
+ ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
+ ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
+ ../gui/gui.h ../pc_system.h pci.h ahci.h hdimage/hdimage.h hdimage/cdrom.h
 acpi.lo: acpi.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
  ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
