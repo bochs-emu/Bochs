@@ -781,6 +781,13 @@ typedef Bit32u bx_phy_address;
   #error To enable PCI host device mapping, you must also enable PCI
 #endif
 
+// Experimental AHCI (SATA) controller
+#define BX_SUPPORT_AHCI 0
+
+#if (BX_SUPPORT_AHCI && !BX_SUPPORT_PCI)
+  #error To enable AHCI, you must also enable PCI
+#endif
+
 // CLGD54XX emulation
 #define BX_SUPPORT_CLGD54XX 0
 
