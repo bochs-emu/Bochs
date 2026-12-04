@@ -199,6 +199,12 @@ bx_ahci_c::bx_ahci_c()
   put("ahci", "AHCI");
   memset((void*)&s, 0, sizeof(s));
   devfunc = 0x00;
+  timer_index = BX_NULL_TIMER_HANDLE;
+  io_buffer = NULL;
+  for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
+    s.port[p].busy_slot = -1;
+    s.port[p].statusbar_id = -1;
+  }
 }
 
 bx_ahci_c::~bx_ahci_c()
@@ -211,6 +217,9 @@ bx_ahci_c::~bx_ahci_c()
     if (s.port[p].cdrom != NULL) {
       delete s.port[p].cdrom;
     }
+  }
+  if (io_buffer != NULL) {
+    delete [] io_buffer;
   }
   SIM->get_bochs_root()->remove("ahci");
   BX_DEBUG(("Exit"));
@@ -246,6 +255,9 @@ void bx_ahci_c::init(void)
           AHCI_CAP_SCLO | AHCI_CAP_S64A;
   s.pi = (1 << AHCI_MAX_PORTS) - 1;
 
+  io_buffer = new Bit8u[AHCI_IO_BUFFER_SECTORS * 512];
+  timer_index = DEV_register_timer(this, timer_handler, AHCI_CMD_DELAY, 0, 0, "ahci");
+
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
     attach_device(p);
   }
@@ -255,7 +267,7 @@ void bx_ahci_c::init(void)
 
 void bx_ahci_c::attach_device(unsigned port)
 {
-  char name[8];
+  char name[8], sbtext[8];
 
   sprintf(name, "port%d", port);
   bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
@@ -285,6 +297,8 @@ void bx_ahci_c::attach_device(unsigned port)
     pr->hdimage->cylinders = (unsigned) (pr->hdimage->hd_size / 16 / 63 / 512);
     BX_INFO(("port %d: HD '%s', '%s' mode, " FMT_LL "u sectors", port, path, image_mode,
              pr->hdimage->hd_size / 512));
+    sprintf(sbtext, "SATA%d", port);
+    pr->statusbar_id = bx_gui->register_statusitem(sbtext, 1);
   } else if (pr->device_type == AHCI_DEVICE_CDROM) {
     pr->cdrom = DEV_hdimage_init_cdrom(path);
     if (SIM->get_param_enum("status", base)->get() == BX_INSERTED) {
@@ -312,8 +326,18 @@ void bx_ahci_c::reset(unsigned type)
       s.port[p].clbu = 0;
       s.port[p].fb = 0;
       s.port[p].fbu = 0;
+      // power-on defaults of the device settings
+      ahci_drive_t *d = &s.port[p].drive;
+      if (s.port[p].hdimage != NULL) {
+        d->heads = s.port[p].hdimage->heads;
+        d->sectors = s.port[p].hdimage->spt;
+      }
+      d->xfer_mode = AHCI_XFER_MODE_DEFAULT;
+      d->write_cache = true;
+      d->reset_reverts = false;
     }
   }
+  bx_pc_system.deactivate_timer(timer_index);
   hba_reset();
 }
 
@@ -344,6 +368,30 @@ void bx_ahci_c::register_state(void)
     BXRS_HEX_PARAM_FIELD(port, ci, s.port[p].ci);
     BXRS_HEX_PARAM_FIELD(port, sntf, s.port[p].sntf);
     BXRS_PARAM_BOOL(port, init_d2h_pending, s.port[p].init_d2h_pending);
+    BXRS_HEX_PARAM_FIELD(port, port_state, s.port[p].port_state);
+    BXRS_PARAM_BOOL(port, cmd_error, s.port[p].cmd_error);
+    ahci_drive_t *d = &s.port[p].drive;
+    bx_list_c *drive = new bx_list_c(port, "drive");
+    BXRS_HEX_PARAM_FIELD(drive, feature, d->feature);
+    BXRS_HEX_PARAM_FIELD(drive, hob_feature, d->hob_feature);
+    BXRS_HEX_PARAM_FIELD(drive, error, d->error);
+    BXRS_HEX_PARAM_FIELD(drive, status, d->status);
+    BXRS_HEX_PARAM_FIELD(drive, nsector, d->nsector);
+    BXRS_HEX_PARAM_FIELD(drive, sector, d->sector);
+    BXRS_HEX_PARAM_FIELD(drive, lcyl, d->lcyl);
+    BXRS_HEX_PARAM_FIELD(drive, hcyl, d->hcyl);
+    BXRS_HEX_PARAM_FIELD(drive, hob_sector, d->hob_sector);
+    BXRS_HEX_PARAM_FIELD(drive, hob_lcyl, d->hob_lcyl);
+    BXRS_HEX_PARAM_FIELD(drive, hob_hcyl, d->hob_hcyl);
+    BXRS_HEX_PARAM_FIELD(drive, select, d->select);
+    BXRS_PARAM_BOOL(drive, lba48, d->lba48);
+    BXRS_DEC_PARAM_FIELD(drive, heads, d->heads);
+    BXRS_DEC_PARAM_FIELD(drive, sectors, d->sectors);
+    BXRS_DEC_PARAM_FIELD(drive, mult_sectors, d->mult_sectors);
+    BXRS_HEX_PARAM_FIELD(drive, xfer_mode, d->xfer_mode);
+    BXRS_PARAM_BOOL(drive, write_cache, d->write_cache);
+    BXRS_PARAM_BOOL(drive, reset_reverts, d->reset_reverts);
+    BXRS_DEC_PARAM_FIELD(drive, req_nb_sectors, d->req_nb_sectors);
   }
 }
 
@@ -351,6 +399,11 @@ void bx_ahci_c::after_restore_state(void)
 {
   bx_pci_device_c::after_restore_pci_state();
   update_irq();
+  for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
+    if ((s.port[p].cmd & AHCI_PxCMD_ST) && s.port[p].ci && !s.port[p].cmd_error) {
+      start_cmd_timer();
+    }
+  }
 }
 
 // HBA and port reset
@@ -381,6 +434,9 @@ void bx_ahci_c::port_reset(unsigned port)
   pr->sact = 0;
   pr->ci = 0;
   pr->sntf = 0;
+  pr->port_state = AHCI_PORT_STATE_RUN;
+  pr->cmd_error = false;
+  pr->busy_slot = -1;
   device_reset(port);
 }
 
@@ -404,42 +460,87 @@ void bx_ahci_c::device_reset(unsigned port)
   pr->ssts = AHCI_SSTS_IPM_ACTIVE | (speed << AHCI_SSTS_SPD_SHIFT) | AHCI_SSTS_DET_PHY;
   // COMINIT received
   pr->serr |= AHCI_SERR_DIAG_X;
+  drive_reset(port);
+}
+
+// device reset by COMRESET or by SRST (QEMU ahci_reset_port)
+void bx_ahci_c::drive_reset(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+
+  pr->sact = 0;
+  pr->ci = 0;
+  pr->busy_slot = -1;
+  pr->port_state = AHCI_PORT_STATE_RUN;
+
+  ide_reset(port);
+  // the device reports its signature with diagnostic code 01h; unlike QEMU
+  // the status is DRDY|DSC for ATA and 0 for ATAPI devices
   if (pr->device_type == AHCI_DEVICE_DISK) {
-    pr->sig = AHCI_SIG_ATA;
-    pr->tfd = (0x01 << 8) | AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
   } else {
-    pr->sig = AHCI_SIG_ATAPI;
-    pr->tfd = (0x01 << 8);
+    d->status = 0;
   }
+  d->error = 0x01;
+  // PxTFD and PxSIG follow the first D2H FIS even if it can not be posted yet
+  pr->tfd = (d->error << 8) | d->status;
+  pr->sig = (d->hcyl << 24) | (d->lcyl << 16) | (d->sector << 8) | (d->nsector & 0xff);
   pr->init_d2h_pending = true;
-  if (pr->cmd & AHCI_PxCMD_FRE) {
-    post_init_d2h_fis(port);
+  init_d2h(port);
+}
+
+void bx_ahci_c::ide_reset(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+
+  if (d->reset_reverts && (pr->hdimage != NULL)) {
+    d->reset_reverts = false;
+    d->heads = pr->hdimage->heads;
+    d->sectors = pr->hdimage->spt;
+  }
+  d->mult_sectors = AHCI_MAX_MULT_SECTORS;
+  d->feature = 0;
+  d->error = 0;
+  d->nsector = 0;
+  d->sector = 0;
+  d->lcyl = 0;
+  d->hcyl = 0;
+  d->hob_feature = 0;
+  d->hob_sector = 0;
+  d->hob_lcyl = 0;
+  d->hob_hcyl = 0;
+  d->select = ATA_DEV_ALWAYS_ON;
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  d->lba48 = false;
+  set_signature(port);
+}
+
+void bx_ahci_c::set_signature(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->select &= ~ATA_DEV_HS;
+  d->nsector = 1;
+  d->sector = 1;
+  if (s.port[port].device_type == AHCI_DEVICE_CDROM) {
+    d->lcyl = 0x14;
+    d->hcyl = 0xeb;
+  } else {
+    d->lcyl = 0;
+    d->hcyl = 0;
   }
 }
 
-void bx_ahci_c::post_init_d2h_fis(unsigned port)
+// post the signature FIS once the FIS receive area is enabled
+void bx_ahci_c::init_d2h(unsigned port)
 {
-  ahci_port_t *pr = &s.port[port];
-  Bit8u fis[20];
-
-  if (!bus_master_enabled()) {
-    BX_DEBUG(("port %d: bus master disabled, signature FIS delayed", port));
-    return;
+  if (s.port[port].init_d2h_pending && write_fis_d2h(port, true)) {
+    s.port[port].init_d2h_pending = false;
+    BX_DEBUG(("port %d: signature FIS posted (sig=0x%08x tfd=0x%04x)", port,
+              s.port[port].sig, s.port[port].tfd));
   }
-  memset(fis, 0, sizeof(fis));
-  fis[0] = AHCI_FIS_TYPE_REG_D2H;
-  fis[2] = (Bit8u) pr->tfd;           // status
-  fis[3] = (Bit8u) (pr->tfd >> 8);    // error
-  fis[4] = (Bit8u) (pr->sig >> 8);    // LBA low
-  fis[5] = (Bit8u) (pr->sig >> 16);   // LBA mid
-  fis[6] = (Bit8u) (pr->sig >> 24);   // LBA high
-  fis[12] = (Bit8u) pr->sig;          // sector count
-  bx_phy_address addr = (((bx_phy_address) pr->fbu) << 32) | pr->fb;
-  DEV_MEM_WRITE_PHYSICAL_DMA(addr + AHCI_RFIS_RFIS, sizeof(fis), fis);
-  pr->init_d2h_pending = false;
-  pr->is |= AHCI_PxIS_DHRS;
-  BX_DEBUG(("port %d: signature FIS posted (sig=0x%08x tfd=0x%04x)", port, pr->sig, pr->tfd));
-  update_irq();
 }
 
 // interrupts
@@ -658,6 +759,7 @@ void bx_ahci_c::write_port_reg(unsigned port, Bit32u reg, Bit32u value, Bit32u b
       if (pr->cmd & AHCI_PxCMD_ST) {
         pr->ci |= value;
         BX_DEBUG(("port %d: command issue 0x%08x (ci=0x%08x)", port, value, pr->ci));
+        start_cmd_timer();
       }
       break;
     case AHCI_PxSNTF:
@@ -679,8 +781,8 @@ void bx_ahci_c::write_port_cmd(unsigned port, Bit32u value)
   // FIS receive enable, FR follows FRE
   if (value & AHCI_PxCMD_FRE) {
     pr->cmd |= AHCI_PxCMD_FRE | AHCI_PxCMD_FR;
-    if (!(old_cmd & AHCI_PxCMD_FRE) && pr->init_d2h_pending) {
-      post_init_d2h_fis(port);
+    if (!(old_cmd & AHCI_PxCMD_FRE)) {
+      init_d2h(port);
     }
   } else {
     pr->cmd &= ~(AHCI_PxCMD_FRE | AHCI_PxCMD_FR);
@@ -694,6 +796,10 @@ void bx_ahci_c::write_port_cmd(unsigned port, Bit32u value)
     pr->cmd &= ~(AHCI_PxCMD_ST | AHCI_PxCMD_CR | AHCI_PxCMD_CCS_MASK);
     pr->ci = 0;
     pr->sact = 0;
+    pr->cmd_error = false;
+  }
+  if ((pr->cmd & AHCI_PxCMD_ST) && pr->ci) {
+    start_cmd_timer();
   }
 
   // command list override clears BSY and DRQ, CLO reads back as zero
@@ -725,6 +831,1073 @@ void bx_ahci_c::write_port_sctl(unsigned port, Bit32u value)
     device_reset(port);
     update_irq();
   }
+}
+
+// command list processing
+//
+// The command engine and the ATA command set are ported from the QEMU AHCI
+// (hw/ide/ahci.c) and IDE core (hw/ide/core.c) emulation. QEMU completes
+// data transfers asynchronously, here every command completes inside the
+// timer handler: QEMU completion callbacks are folded into loops.
+
+static Bit32u ahci_get_le32(const Bit8u *p)
+{
+  return p[0] | (p[1] << 8) | (p[2] << 16) | ((Bit32u) p[3] << 24);
+}
+
+void bx_ahci_c::timer_handler(void *this_ptr)
+{
+  ((bx_ahci_c *) this_ptr)->timer();
+}
+
+void bx_ahci_c::timer(void)
+{
+  for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
+    check_cmd(p);
+  }
+}
+
+void bx_ahci_c::start_cmd_timer(void)
+{
+  bx_pc_system.activate_timer(timer_index, AHCI_CMD_DELAY, 0);
+}
+
+void bx_ahci_c::trigger_irq(unsigned port, Bit32u irq)
+{
+  s.port[port].is |= irq;
+  update_irq();
+}
+
+void bx_ahci_c::check_cmd(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  if (!(pr->cmd & AHCI_PxCMD_ST)) return;
+  // after a failed command the HBA stops until software clears PxCMD.ST
+  // (spec 6.2.2), QEMU keeps processing the following slots
+  for (unsigned slot = 0; (slot < AHCI_NUM_CMD_SLOTS) && pr->ci && !pr->cmd_error; slot++) {
+    if (pr->ci & (1 << slot)) {
+      handle_cmd(port, slot);
+    }
+  }
+}
+
+void bx_ahci_c::handle_cmd(unsigned port, unsigned slot)
+{
+  ahci_port_t *pr = &s.port[port];
+  Bit8u hdr[16], cmd_fis[AHCI_CMD_TBL_PRDT];
+
+  if (pr->device_type == AHCI_DEVICE_NONE) {
+    BX_DEBUG(("port %d: command issued with no device attached", port));
+    return;
+  }
+  if (!bus_master_enabled()) {
+    BX_ERROR(("port %d: command issued with bus master disabled", port));
+    return;
+  }
+  pr->cmd_hdr = ((((Bit64u) pr->clbu) << 32) | pr->clb) + slot * 32;
+  DEV_MEM_READ_PHYSICAL_DMA(pr->cmd_hdr, sizeof(hdr), hdr);
+  Bit32u dw0 = ahci_get_le32(hdr);
+  pr->cmd_opts = (Bit16u) dw0;
+  pr->cmd_prdtl = (Bit16u) (dw0 >> 16);
+  pr->cmd_tbl = ((((Bit64u) ahci_get_le32(hdr + 12)) << 32) | ahci_get_le32(hdr + 8)) & ~BX_CONST64(0x7f);
+  DEV_MEM_READ_PHYSICAL_DMA(pr->cmd_tbl, sizeof(cmd_fis), cmd_fis);
+
+  pr->cmd = (pr->cmd & ~AHCI_PxCMD_CCS_MASK) | (slot << AHCI_PxCMD_CCS_SHIFT);
+
+  if (cmd_fis[0] == AHCI_FIS_TYPE_REG_H2D) {
+    handle_reg_h2d_fis(port, slot, cmd_fis);
+  } else {
+    BX_ERROR(("port %d slot %d: unhandled FIS type 0x%02x", port, slot, cmd_fis[0]));
+  }
+}
+
+void bx_ahci_c::handle_reg_h2d_fis(unsigned port, unsigned slot, const Bit8u *cmd_fis)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+
+  if (cmd_fis[1] & 0x0f) {
+    BX_ERROR(("port %d: port multiplier FIS ignored (pmp=%d)", port, cmd_fis[1] & 0x0f));
+    return;
+  }
+  if (cmd_fis[1] & 0x70) {
+    BX_ERROR(("port %d: H2D FIS with reserved bits set ignored", port));
+    return;
+  }
+
+  if (!(cmd_fis[1] & AHCI_FIS_H2D_C)) {
+    // device control register update: software reset (spec 10.4.1)
+    if (pr->port_state == AHCI_PORT_STATE_RUN) {
+      if (cmd_fis[15] & ATA_CTL_SRST) {
+        pr->port_state = AHCI_PORT_STATE_RESET;
+        // the device sends no D2H FIS for SRST set, software has to use
+        // "Clear Busy upon R_OK" to complete the command
+        if (pr->cmd_opts & AHCI_CMD_CLR_BUSY) {
+          clear_cmd_issue(port, slot);
+        }
+      }
+    } else {
+      if (!(cmd_fis[15] & ATA_CTL_SRST)) {
+        // SRST cleared: the device runs diagnostics and sends the signature
+        BX_DEBUG(("port %d: software reset", port));
+        drive_reset(port);
+      }
+    }
+    return;
+  }
+
+  // load the shadow registers from the FIS
+  d->feature = cmd_fis[3];
+  d->sector = cmd_fis[4];       // LBA 7:0
+  d->lcyl = cmd_fis[5];         // LBA 15:8
+  d->hcyl = cmd_fis[6];         // LBA 23:16
+  d->select = cmd_fis[7];       // LBA 27:24 (LBA28)
+  d->hob_sector = cmd_fis[8];   // LBA 31:24
+  d->hob_lcyl = cmd_fis[9];     // LBA 39:32
+  d->hob_hcyl = cmd_fis[10];    // LBA 47:40
+  d->hob_feature = cmd_fis[11];
+  d->nsector = (cmd_fis[13] << 8) | cmd_fis[12];
+
+  // ATAPI packet (ACMD) is handled by the PACKET command (not implemented yet)
+
+  d->error = 0;
+  pr->done_first_drq = false;
+  // reset the transferred byte count
+  pr->io_buffer_offset = 0;
+  commit_buf(port, 0);
+
+  // a non-NCQ command clears its PxCI bit when it has completed
+  pr->busy_slot = slot;
+
+  BX_DEBUG(("port %d slot %d: ATA command 0x%02x", port, slot, cmd_fis[2]));
+  exec_cmd(port, cmd_fis[2]);
+}
+
+void bx_ahci_c::clear_cmd_issue(unsigned port, unsigned slot)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  if (!(pr->drive.status & AHCI_TFD_STS_ERR) &&
+      !(pr->drive.status & (AHCI_TFD_STS_BSY | AHCI_TFD_STS_DRQ))) {
+    pr->ci &= ~(1 << slot);
+  }
+}
+
+// non-NCQ command is done
+void bx_ahci_c::cmd_done(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  if (pr->busy_slot != -1) {
+    clear_cmd_issue(port, pr->busy_slot);
+    pr->busy_slot = -1;
+  }
+  // PxCI is cleared after the D2H FIS has been received, but the FIS raises
+  // the interrupt, so the two are done in reverse order
+  write_fis_d2h(port, true);
+  if (pr->drive.status & AHCI_TFD_STS_ERR) {
+    pr->cmd_error = true;
+  }
+}
+
+bool bx_ahci_c::write_fis_d2h(unsigned port, bool d2h_fis_i)
+{
+  ahci_port_t *pr = &s.port[port];
+  const ahci_drive_t *d = &pr->drive;
+  Bit8u fis[20];
+
+  if (!(pr->cmd & AHCI_PxCMD_FR) || !bus_master_enabled()) {
+    return false;
+  }
+  memset(fis, 0, sizeof(fis));
+  fis[0] = AHCI_FIS_TYPE_REG_D2H;
+  fis[1] = d2h_fis_i ? (1 << 6) : 0;  // interrupt bit
+  fis[2] = d->status;
+  fis[3] = d->error;
+  fis[4] = d->sector;
+  fis[5] = d->lcyl;
+  fis[6] = d->hcyl;
+  fis[7] = d->select;
+  fis[8] = d->hob_sector;
+  fis[9] = d->hob_lcyl;
+  fis[10] = d->hob_hcyl;
+  fis[12] = (Bit8u) d->nsector;
+  fis[13] = (Bit8u) (d->nsector >> 8);
+  bx_phy_address addr = (((bx_phy_address) pr->fbu) << 32) | pr->fb;
+  DEV_MEM_WRITE_PHYSICAL_DMA(addr + AHCI_RFIS_RFIS, sizeof(fis), fis);
+
+  // update shadow registers
+  pr->tfd = (d->error << 8) | d->status;
+
+  // TFES is raised if ERR is set, regardless of the I bit
+  if (d->status & AHCI_TFD_STS_ERR) {
+    trigger_irq(port, AHCI_PxIS_TFES);
+  } else if (d2h_fis_i) {
+    trigger_irq(port, AHCI_PxIS_DHRS);
+  }
+  return true;
+}
+
+void bx_ahci_c::write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i)
+{
+  ahci_port_t *pr = &s.port[port];
+  const ahci_drive_t *d = &pr->drive;
+  Bit8u fis[20];
+
+  if (!(pr->cmd & AHCI_PxCMD_FR) || !bus_master_enabled()) {
+    return;
+  }
+  memset(fis, 0, sizeof(fis));
+  fis[0] = AHCI_FIS_TYPE_PIO_SETUP;
+  fis[1] = pio_fis_i ? (1 << 6) : 0;
+  fis[2] = d->status;
+  fis[3] = d->error;
+  fis[4] = d->sector;
+  fis[5] = d->lcyl;
+  fis[6] = d->hcyl;
+  fis[7] = d->select;
+  fis[8] = d->hob_sector;
+  fis[9] = d->hob_lcyl;
+  fis[10] = d->hob_hcyl;
+  fis[12] = (Bit8u) d->nsector;
+  fis[13] = (Bit8u) (d->nsector >> 8);
+  fis[15] = d->status;                // E_Status
+  fis[16] = (Bit8u) len;              // transfer count
+  fis[17] = (Bit8u) (len >> 8);
+  bx_phy_address addr = (((bx_phy_address) pr->fbu) << 32) | pr->fb;
+  DEV_MEM_WRITE_PHYSICAL_DMA(addr + AHCI_RFIS_PSFIS, sizeof(fis), fis);
+
+  // update shadow registers
+  pr->tfd = (d->error << 8) | d->status;
+
+  if (d->status & AHCI_TFD_STS_ERR) {
+    trigger_irq(port, AHCI_PxIS_TFES);
+  }
+}
+
+// Move data between buf and the guest memory described by the PRDT of the
+// current command, starting io_buffer_offset bytes into the PRDT. With buf
+// NULL nothing is moved, only the available size is returned.
+// Returns the number of bytes (at most len) or -1 for an empty PRDT or an
+// offset outside of it.
+int bx_ahci_c::prdt_transfer(unsigned port, Bit8u *buf, Bit32u len, bool to_guest)
+{
+  const ahci_port_t *pr = &s.port[port];
+  Bit8u entry[AHCI_PRDT_ENTRY_SIZE];
+  Bit64u sum = 0;
+  Bit32u done = 0, off_pos = 0;
+  unsigned i;
+
+  if (pr->cmd_prdtl == 0) {
+    return -1;
+  }
+  bx_phy_address prdt = (bx_phy_address) (pr->cmd_tbl + AHCI_CMD_TBL_PRDT);
+
+  // find the entry holding the current offset
+  for (i = 0; i < pr->cmd_prdtl; i++) {
+    DEV_MEM_READ_PHYSICAL_DMA(prdt + i * AHCI_PRDT_ENTRY_SIZE, sizeof(entry), entry);
+    Bit32u size = (ahci_get_le32(entry + 12) & AHCI_PRDT_DBC_MASK) + 1;
+    if (pr->io_buffer_offset < (sum + size)) {
+      off_pos = (Bit32u) (pr->io_buffer_offset - sum);
+      break;
+    }
+    sum += size;
+  }
+  if (i == pr->cmd_prdtl) {
+    return -1;
+  }
+
+  for (; (i < pr->cmd_prdtl) && (done < len); i++) {
+    if (done > 0) {
+      DEV_MEM_READ_PHYSICAL_DMA(prdt + i * AHCI_PRDT_ENTRY_SIZE, sizeof(entry), entry);
+    }
+    Bit32u size = (ahci_get_le32(entry + 12) & AHCI_PRDT_DBC_MASK) + 1 - off_pos;
+    if (size > (len - done)) size = len - done;
+    if (buf != NULL) {
+      bx_phy_address addr = ((((bx_phy_address) ahci_get_le32(entry + 4)) << 32) |
+                             (ahci_get_le32(entry) & ~1)) + off_pos;
+      if (to_guest) {
+        DEV_MEM_WRITE_PHYSICAL_DMA(addr, size, buf + done);
+      } else {
+        DEV_MEM_READ_PHYSICAL_DMA(addr, size, buf + done);
+      }
+    }
+    done += size;
+    off_pos = 0;
+  }
+  return (int) done;
+}
+
+// update the PRD byte count in the command header
+void bx_ahci_c::commit_buf(unsigned port, Bit32u tx_bytes)
+{
+  ahci_port_t *pr = &s.port[port];
+  Bit8u prdbc[4];
+
+  pr->io_buffer_offset += tx_bytes;
+  prdbc[0] = (Bit8u) pr->io_buffer_offset;
+  prdbc[1] = (Bit8u) (pr->io_buffer_offset >> 8);
+  prdbc[2] = (Bit8u) (pr->io_buffer_offset >> 16);
+  prdbc[3] = (Bit8u) (pr->io_buffer_offset >> 24);
+  DEV_MEM_WRITE_PHYSICAL_DMA((bx_phy_address) (pr->cmd_hdr + 4), 4, prdbc);
+}
+
+// ATA device
+
+#define AHCI_HD_OK   (1 << AHCI_DEVICE_DISK)
+#define AHCI_CD_OK   (1 << AHCI_DEVICE_CDROM)
+#define AHCI_ALL_OK  (AHCI_HD_OK | AHCI_CD_OK)
+// set the Disk Seek Completed status bit during completion
+#define AHCI_SET_DSC (1 << 8)
+
+// device types allowed to run each command (ACS-2 Table B.2)
+static unsigned ahci_ata_cmd_flags(Bit8u cmd)
+{
+  switch (cmd) {
+    case ATA_CMD_READ:
+    case ATA_CMD_DIAGNOSE:
+    case ATA_CMD_FLUSH_CACHE:
+    case ATA_CMD_IDENTIFY:
+      return AHCI_ALL_OK;
+    case ATA_CMD_SETFEATURES:
+      return AHCI_ALL_OK | AHCI_SET_DSC;
+    case ATA_CMD_READ_ONCE:
+    case ATA_CMD_READ_EXT:
+    case ATA_CMD_READDMA_EXT:
+    case ATA_CMD_MULTREAD_EXT:
+    case ATA_CMD_WRITE:
+    case ATA_CMD_WRITE_ONCE:
+    case ATA_CMD_WRITE_EXT:
+    case ATA_CMD_WRITEDMA_EXT:
+    case ATA_CMD_MULTWRITE_EXT:
+    case ATA_CMD_WRITE_VERIFY:
+    case ATA_CMD_STANDBYNOW2:
+    case ATA_CMD_IDLEIMMEDIATE2:
+    case ATA_CMD_STANDBY2:
+    case ATA_CMD_SETIDLE2:
+    case ATA_CMD_SLEEPNOW2:
+    case ATA_CMD_MULTREAD:
+    case ATA_CMD_MULTWRITE:
+    case ATA_CMD_READDMA:
+    case ATA_CMD_READDMA_ONCE:
+    case ATA_CMD_WRITEDMA:
+    case ATA_CMD_WRITEDMA_ONCE:
+    case ATA_CMD_STANDBYNOW1:
+    case ATA_CMD_IDLEIMMEDIATE:
+    case ATA_CMD_STANDBY:
+    case ATA_CMD_SETIDLE1:
+    case ATA_CMD_SLEEPNOW1:
+    case ATA_CMD_FLUSH_CACHE_EXT:
+      return AHCI_HD_OK;
+    case ATA_CMD_RECAL:
+    case ATA_CMD_READ_NATIVE_MAX_EXT:
+    case ATA_CMD_VERIFY:
+    case ATA_CMD_VERIFY_ONCE:
+    case ATA_CMD_VERIFY_EXT:
+    case ATA_CMD_SEEK:
+    case ATA_CMD_SPECIFY:
+    case ATA_CMD_CHECKPOWERMODE2:
+    case ATA_CMD_SETMULT:
+    case ATA_CMD_CHECKPOWERMODE1:
+    case ATA_CMD_READ_NATIVE_MAX:
+      return AHCI_HD_OK | AHCI_SET_DSC;
+    default:
+      // DEVICE RESET, PACKET and IDENTIFY PACKET DEVICE come with ATAPI
+      // support, DATA SET MANAGEMENT and SMART are not implemented
+      return 0;
+  }
+}
+
+void bx_ahci_c::exec_cmd(unsigned port, Bit8u cmd)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+  bool complete;
+
+  // only DEVICE RESET is allowed while BSY and/or DRQ are set, and only to
+  // ATAPI devices
+  if (d->status & (AHCI_TFD_STS_BSY | AHCI_TFD_STS_DRQ)) {
+    if ((cmd != ATA_CMD_DEVICE_RESET) || (pr->device_type != AHCI_DEVICE_CDROM)) {
+      return;
+    }
+  }
+
+  unsigned flags = ahci_ata_cmd_flags(cmd);
+  if (!(flags & (1 << pr->device_type))) {
+    BX_DEBUG(("port %d: ATA command 0x%02x aborted", port, cmd));
+    abort_command(port);
+    return;
+  }
+
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_BSY;
+  d->error = 0;
+  pr->io_buffer_offset = 0;
+
+  switch (cmd) {
+    case ATA_CMD_READ:
+    case ATA_CMD_READ_ONCE:
+    case ATA_CMD_READ_EXT:
+      complete = cmd_read_pio(port, cmd);
+      break;
+    case ATA_CMD_WRITE:
+    case ATA_CMD_WRITE_ONCE:
+    case ATA_CMD_WRITE_EXT:
+    case ATA_CMD_WRITE_VERIFY:
+      complete = cmd_write_pio(port, cmd);
+      break;
+    case ATA_CMD_MULTREAD:
+    case ATA_CMD_MULTREAD_EXT:
+      complete = cmd_read_multiple(port, cmd);
+      break;
+    case ATA_CMD_MULTWRITE:
+    case ATA_CMD_MULTWRITE_EXT:
+      complete = cmd_write_multiple(port, cmd);
+      break;
+    case ATA_CMD_READDMA:
+    case ATA_CMD_READDMA_ONCE:
+    case ATA_CMD_READDMA_EXT:
+      complete = cmd_read_dma(port, cmd);
+      break;
+    case ATA_CMD_WRITEDMA:
+    case ATA_CMD_WRITEDMA_ONCE:
+    case ATA_CMD_WRITEDMA_EXT:
+      complete = cmd_write_dma(port, cmd);
+      break;
+    case ATA_CMD_READ_NATIVE_MAX:
+    case ATA_CMD_READ_NATIVE_MAX_EXT:
+      complete = cmd_read_native_max(port, cmd);
+      break;
+    case ATA_CMD_VERIFY:
+    case ATA_CMD_VERIFY_ONCE:
+    case ATA_CMD_VERIFY_EXT:
+      complete = cmd_verify(port, cmd);
+      break;
+    case ATA_CMD_DIAGNOSE:
+      complete = cmd_exec_dev_diagnostic(port);
+      break;
+    case ATA_CMD_SPECIFY:
+      complete = cmd_specify(port);
+      break;
+    case ATA_CMD_CHECKPOWERMODE1:
+    case ATA_CMD_CHECKPOWERMODE2:
+      d->nsector = 0xff; // device active or idle
+      complete = true;
+      break;
+    case ATA_CMD_SETMULT:
+      complete = cmd_set_multiple_mode(port);
+      break;
+    case ATA_CMD_FLUSH_CACHE:
+    case ATA_CMD_FLUSH_CACHE_EXT:
+      complete = cmd_flush_cache(port);
+      break;
+    case ATA_CMD_IDENTIFY:
+      complete = cmd_identify(port);
+      break;
+    case ATA_CMD_SETFEATURES:
+      complete = cmd_set_features(port);
+      break;
+    default:
+      // RECALIBRATE, SEEK and the power management commands
+      complete = true;
+      break;
+  }
+
+  if (complete) {
+    d->status &= ~AHCI_TFD_STS_BSY;
+    if ((flags & AHCI_SET_DSC) && !d->error) {
+      d->status |= AHCI_TFD_STS_DSC;
+    }
+    cmd_done(port);
+  }
+}
+
+void bx_ahci_c::abort_command(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_ERR;
+  d->error = ATA_ERR_ABRT;
+  transfer_stop(port);
+}
+
+void bx_ahci_c::transfer_stop(unsigned port)
+{
+  s.port[port].drive.status &= ~AHCI_TFD_STS_DRQ;
+  cmd_done(port);
+}
+
+// PIO data phase: send the PIO Setup FIS and move size bytes between
+// io_buffer and the PRDT
+void bx_ahci_c::pio_transfer(unsigned port, Bit32u size)
+{
+  ahci_port_t *pr = &s.port[port];
+  bool is_write = (pr->cmd_opts & AHCI_CMD_WRITE) != 0;
+  bool is_atapi = (pr->cmd_opts & AHCI_CMD_ATAPI) != 0;
+
+  if (!(pr->drive.status & AHCI_TFD_STS_ERR)) {
+    pr->drive.status |= AHCI_TFD_STS_DRQ;
+  }
+
+  // The PIO Setup FIS is received prior to transfer, but the interrupt is
+  // only triggered after data is received. The device sets the I bit for
+  // device to host transfers and for host to device DRQs after the first.
+  bool pio_fis_i = pr->done_first_drq || (!is_atapi && !is_write);
+  write_fis_pio(port, (Bit16u) size, pio_fis_i);
+
+  if (!is_atapi || pr->done_first_drq) {
+    if (size > 0) {
+      prdt_transfer(port, io_buffer, size, !is_write);
+    }
+    commit_buf(port, size);
+  }
+
+  pr->done_first_drq = true;
+  if (pio_fis_i) {
+    trigger_irq(port, AHCI_PxIS_PSS);
+  }
+}
+
+Bit64s bx_ahci_c::get_sector(unsigned port)
+{
+  const ahci_drive_t *d = &s.port[port].drive;
+  Bit64s sector_num;
+
+  if (d->select & ATA_DEV_LBA) {
+    if (d->lba48) {
+      sector_num = ((Bit64s) d->hob_hcyl << 40) | ((Bit64s) d->hob_lcyl << 32) |
+                   ((Bit64s) d->hob_sector << 24) | ((Bit64s) d->hcyl << 16) |
+                   ((Bit64s) d->lcyl << 8) | d->sector;
+    } else {
+      // LBA28
+      sector_num = ((d->select & ATA_DEV_HS) << 24) | (d->hcyl << 16) |
+                   (d->lcyl << 8) | d->sector;
+    }
+  } else {
+    // CHS
+    sector_num = ((d->hcyl << 8) | d->lcyl) * d->heads * d->sectors +
+                 (d->select & ATA_DEV_HS) * d->sectors + (d->sector - 1);
+  }
+  return sector_num;
+}
+
+void bx_ahci_c::set_sector(unsigned port, Bit64s sector_num)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  if (d->select & ATA_DEV_LBA) {
+    if (d->lba48) {
+      d->sector = (Bit8u) sector_num;
+      d->lcyl = (Bit8u) (sector_num >> 8);
+      d->hcyl = (Bit8u) (sector_num >> 16);
+      d->hob_sector = (Bit8u) (sector_num >> 24);
+      d->hob_lcyl = (Bit8u) (sector_num >> 32);
+      d->hob_hcyl = (Bit8u) (sector_num >> 40);
+    } else {
+      // LBA28
+      d->select = (d->select & ~ATA_DEV_HS) | ((sector_num >> 24) & ATA_DEV_HS);
+      d->hcyl = (Bit8u) (sector_num >> 16);
+      d->lcyl = (Bit8u) (sector_num >> 8);
+      d->sector = (Bit8u) sector_num;
+    }
+  } else {
+    // CHS
+    Bit32u cyl = (Bit32u) (sector_num / (d->heads * d->sectors));
+    Bit32u r = (Bit32u) (sector_num % (d->heads * d->sectors));
+    d->hcyl = (Bit8u) (cyl >> 8);
+    d->lcyl = (Bit8u) cyl;
+    d->select = (d->select & ~ATA_DEV_HS) | ((r / d->sectors) & ATA_DEV_HS);
+    d->sector = (Bit8u) ((r % d->sectors) + 1);
+  }
+}
+
+// a count of 0 means 256 (LBA28) or 65536 (LBA48) sectors
+void bx_ahci_c::cmd_lba48_transform(unsigned port, bool lba48)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->lba48 = lba48;
+  if (d->nsector == 0) {
+    d->nsector = lba48 ? 65536 : 256;
+  }
+}
+
+bool bx_ahci_c::sect_range_ok(unsigned port, Bit64u sector, Bit64u nb_sectors)
+{
+  Bit64u total_sectors = s.port[port].hdimage->hd_size / 512;
+
+  return (sector <= total_sectors) && (nb_sectors <= (total_sectors - sector));
+}
+
+bool bx_ahci_c::read_sectors(unsigned port, Bit64s sector_num, unsigned n)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  bx_gui->statusbar_setitem(pr->statusbar_id, 1);
+  for (unsigned i = 0; i < n; i++) {
+    if (pr->hdimage->lseek((sector_num + i) * 512, SEEK_SET) < 0) {
+      BX_ERROR(("port %d: could not lseek() hard drive image file", port));
+      return false;
+    }
+    if (pr->hdimage->read(io_buffer + i * 512, 512) < 512) {
+      BX_ERROR(("port %d: could not read() hard drive image file at sector " FMT_LL "d", port, sector_num + i));
+      return false;
+    }
+  }
+  return true;
+}
+
+bool bx_ahci_c::write_sectors(unsigned port, Bit64s sector_num, unsigned n)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  bx_gui->statusbar_setitem(pr->statusbar_id, 1, 1 /* write */);
+  for (unsigned i = 0; i < n; i++) {
+    if (pr->hdimage->lseek((sector_num + i) * 512, SEEK_SET) < 0) {
+      BX_ERROR(("port %d: could not lseek() hard drive image file", port));
+      return false;
+    }
+    if (pr->hdimage->write(io_buffer + i * 512, 512) < 512) {
+      BX_ERROR(("port %d: could not write() hard drive image file at sector " FMT_LL "d", port, sector_num + i));
+      return false;
+    }
+  }
+  return true;
+}
+
+static void ahci_put_le16(Bit8u *buf, unsigned word, Bit16u v)
+{
+  buf[word * 2] = (Bit8u) v;
+  buf[word * 2 + 1] = (Bit8u) (v >> 8);
+}
+
+// ATA string: two characters per word, first character in the high byte
+static void ahci_padstr(Bit8u *buf, unsigned word, const char *src, unsigned len)
+{
+  for (unsigned i = 0; i < len; i++) {
+    char v = *src ? *src++ : ' ';
+    buf[word * 2 + (i ^ 1)] = (Bit8u) v;
+  }
+}
+
+// IDENTIFY DEVICE data (SMART, TRIM and the world wide name of the QEMU
+// version are not reported)
+void bx_ahci_c::identify(unsigned port)
+{
+  const ahci_port_t *pr = &s.port[port];
+  const ahci_drive_t *d = &pr->drive;
+  Bit8u *p = io_buffer;
+  char serial[21];
+  char name[8];
+
+  Bit64u nb_sectors = pr->hdimage->hd_size / 512;
+  Bit32u cylinders = pr->hdimage->cylinders;
+  if (cylinders > 16383) cylinders = 16383;
+  sprintf(name, "port%d", port);
+  bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+
+  memset(p, 0, 512);
+  ahci_put_le16(p, 0, 0x0040);
+  // words 1, 3 and 6 describe the default translation
+  ahci_put_le16(p, 1, (Bit16u) cylinders);
+  ahci_put_le16(p, 3, pr->hdimage->heads);
+  ahci_put_le16(p, 4, 512 * pr->hdimage->spt);
+  ahci_put_le16(p, 5, 512);
+  ahci_put_le16(p, 6, pr->hdimage->spt);
+  sprintf(serial, "BXSATA%05d", port);
+  ahci_padstr(p, 10, serial, 20);          // serial number
+  ahci_put_le16(p, 20, 3);
+  ahci_put_le16(p, 21, 512);               // cache size in sectors
+  ahci_put_le16(p, 22, 4);                 // ecc bytes
+  ahci_padstr(p, 23, "ALPHA1", 8);         // firmware version
+  ahci_padstr(p, 27, SIM->get_param_string("model", base)->getptr(), 40);
+  ahci_put_le16(p, 47, 0x8000 | AHCI_MAX_MULT_SECTORS);
+  ahci_put_le16(p, 48, 1);                 // dword I/O
+  ahci_put_le16(p, 49, (1 << 11) | (1 << 9) | (1 << 8)); // DMA and LBA supported
+  ahci_put_le16(p, 51, 0x200);             // PIO transfer cycle
+  ahci_put_le16(p, 52, 0x200);             // DMA transfer cycle
+  ahci_put_le16(p, 53, 1 | (1 << 1) | (1 << 2)); // words 54-58,64-70,88 are valid
+  ahci_put_le16(p, 54, (Bit16u) cylinders);
+  ahci_put_le16(p, 55, d->heads);
+  ahci_put_le16(p, 56, d->sectors);
+  Bit32u oldsize = cylinders * d->heads * d->sectors;
+  ahci_put_le16(p, 57, (Bit16u) oldsize);
+  ahci_put_le16(p, 58, (Bit16u) (oldsize >> 16));
+  if (d->mult_sectors) {
+    ahci_put_le16(p, 59, 0x100 | d->mult_sectors);
+  }
+  Bit64u nb_sectors_lba28 = nb_sectors;
+  if (nb_sectors_lba28 >= (1 << 28)) {
+    nb_sectors_lba28 = (1 << 28) - 1;
+  }
+  ahci_put_le16(p, 60, (Bit16u) nb_sectors_lba28);
+  ahci_put_le16(p, 61, (Bit16u) (nb_sectors_lba28 >> 16));
+  // single word DMA, multiword DMA and UDMA modes supported and selected
+  Bit16u swdma = 0x07, mwdma = 0x07, udma = 0x3f;
+  Bit8u mode = d->xfer_mode & 0x07;
+  switch (d->xfer_mode >> 3) {
+    case 0x02:
+      swdma |= 1 << (mode + 8);
+      break;
+    case 0x04:
+      mwdma |= 1 << (mode + 8);
+      break;
+    case 0x08:
+      udma |= 1 << (mode + 8);
+      break;
+  }
+  ahci_put_le16(p, 62, swdma);
+  ahci_put_le16(p, 63, mwdma);
+  ahci_put_le16(p, 64, 0x03);              // PIO3-4 supported
+  ahci_put_le16(p, 65, 120);
+  ahci_put_le16(p, 66, 120);
+  ahci_put_le16(p, 67, 120);
+  ahci_put_le16(p, 68, 120);
+  ahci_put_le16(p, 80, 0xf0);              // ATA3 -> ATA6 supported
+  ahci_put_le16(p, 81, 0x16);              // conforms to ATA5
+  // 14=NOP supported, 5=WCACHE supported
+  ahci_put_le16(p, 82, (1 << 14) | (1 << 5));
+  // 13=FLUSH CACHE EXT, 12=FLUSH CACHE, 10=LBA48
+  ahci_put_le16(p, 83, (1 << 14) | (1 << 13) | (1 << 12) | (1 << 10));
+  ahci_put_le16(p, 84, (1 << 14));
+  // 14=NOP supported, 5=WCACHE enabled
+  ahci_put_le16(p, 85, (1 << 14) | (d->write_cache ? (1 << 5) : 0));
+  ahci_put_le16(p, 86, (1 << 13) | (1 << 12) | (1 << 10));
+  ahci_put_le16(p, 87, (1 << 14));
+  ahci_put_le16(p, 88, udma);
+  ahci_put_le16(p, 93, 1 | (1 << 14) | 0x2000);
+  ahci_put_le16(p, 100, (Bit16u) nb_sectors);
+  ahci_put_le16(p, 101, (Bit16u) (nb_sectors >> 16));
+  ahci_put_le16(p, 102, (Bit16u) (nb_sectors >> 32));
+  ahci_put_le16(p, 103, (Bit16u) (nb_sectors >> 48));
+}
+
+// PIO data-in, req_nb_sectors per DRQ block
+void bx_ahci_c::sector_read(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  for (;;) {
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+    d->error = 0; // not needed by the IDE spec, but needed by Windows
+    Bit64s sector_num = get_sector(port);
+    Bit32u n = d->nsector;
+    if (n == 0) {
+      transfer_stop(port);
+      return;
+    }
+    d->status |= AHCI_TFD_STS_BSY;
+    if (n > d->req_nb_sectors) n = d->req_nb_sectors;
+    if (!sect_range_ok(port, sector_num, n) || !read_sectors(port, sector_num, n)) {
+      abort_command(port);
+      return;
+    }
+    d->status &= ~AHCI_TFD_STS_BSY;
+    set_sector(port, sector_num + n);
+    d->nsector -= n;
+    pio_transfer(port, n * 512);
+  }
+}
+
+// PIO data-out: the first DRQ block has been received into io_buffer
+void bx_ahci_c::sector_write(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  for (;;) {
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC | AHCI_TFD_STS_BSY;
+    Bit64s sector_num = get_sector(port);
+    Bit32u n = d->nsector;
+    if (n > d->req_nb_sectors) n = d->req_nb_sectors;
+    if (!sect_range_ok(port, sector_num, n) || !write_sectors(port, sector_num, n)) {
+      abort_command(port);
+      return;
+    }
+    d->status &= ~AHCI_TFD_STS_BSY;
+    d->nsector -= n;
+    set_sector(port, sector_num + n);
+    if (d->nsector == 0) {
+      // no more sectors to write
+      transfer_stop(port);
+      return;
+    }
+    n = d->nsector;
+    if (n > d->req_nb_sectors) n = d->req_nb_sectors;
+    pio_transfer(port, n * 512);
+  }
+}
+
+void bx_ahci_c::sector_dma(unsigned port, bool is_write)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+  Bit32u n = d->nsector;
+
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC | AHCI_TFD_STS_DRQ;
+  s.port[port].io_buffer_offset = 0;
+
+  int prep_size = prdt_transfer(port, NULL, n * 512, false);
+  if (prep_size < 0) {
+    dma_error(port);
+    return;
+  }
+  if ((Bit32u) prep_size < n * 512) {
+    // the PRDs are too short for this request: QEMU ends the command
+    // without error and without moving data
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+    cmd_done(port);
+    return;
+  }
+  Bit64s sector_num = get_sector(port);
+  if (!sect_range_ok(port, sector_num, n)) {
+    dma_error(port);
+    return;
+  }
+  while (n > 0) {
+    Bit32u chunk = (n > AHCI_IO_BUFFER_SECTORS) ? AHCI_IO_BUFFER_SECTORS : n;
+    if (is_write) {
+      prdt_transfer(port, io_buffer, chunk * 512, false);
+      if (!write_sectors(port, sector_num, chunk)) {
+        dma_error(port);
+        return;
+      }
+    } else {
+      if (!read_sectors(port, sector_num, chunk)) {
+        dma_error(port);
+        return;
+      }
+      prdt_transfer(port, io_buffer, chunk * 512, true);
+    }
+    commit_buf(port, chunk * 512);
+    sector_num += chunk;
+    set_sector(port, sector_num);
+    d->nsector -= chunk;
+    n -= chunk;
+  }
+  // end of transfer
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  cmd_done(port);
+}
+
+void bx_ahci_c::dma_error(unsigned port)
+{
+  abort_command(port);
+}
+
+bool bx_ahci_c::cmd_identify(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  if (s.port[port].device_type == AHCI_DEVICE_DISK) {
+    identify(port);
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+    pio_transfer(port, 512);
+    transfer_stop(port);
+    return false;
+  }
+  set_signature(port);
+  abort_command(port);
+  return true;
+}
+
+bool bx_ahci_c::cmd_verify(unsigned port, Bit8u cmd)
+{
+  cmd_lba48_transform(port, cmd == ATA_CMD_VERIFY_EXT);
+  return true;
+}
+
+bool bx_ahci_c::cmd_set_multiple_mode(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+  Bit32u count = d->nsector & 0xff;
+
+  if ((count != 0) && ((count > AHCI_MAX_MULT_SECTORS) || ((count & (count - 1)) != 0))) {
+    abort_command(port);
+  } else {
+    d->mult_sectors = (Bit8u) count;
+  }
+  return true;
+}
+
+bool bx_ahci_c::cmd_read_multiple(unsigned port, Bit8u cmd)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  if (!d->mult_sectors) {
+    abort_command(port);
+    return true;
+  }
+  cmd_lba48_transform(port, cmd == ATA_CMD_MULTREAD_EXT);
+  d->req_nb_sectors = d->mult_sectors;
+  sector_read(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_write_multiple(unsigned port, Bit8u cmd)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  if (!d->mult_sectors) {
+    abort_command(port);
+    return true;
+  }
+  cmd_lba48_transform(port, cmd == ATA_CMD_MULTWRITE_EXT);
+  d->req_nb_sectors = d->mult_sectors;
+  Bit32u n = d->nsector;
+  if (n > d->req_nb_sectors) n = d->req_nb_sectors;
+  d->status = AHCI_TFD_STS_DSC | AHCI_TFD_STS_DRDY;
+  pio_transfer(port, n * 512);
+  sector_write(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_read_pio(unsigned port, Bit8u cmd)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  if (s.port[port].device_type == AHCI_DEVICE_CDROM) {
+    set_signature(port); // odd, but ATA4 8.27.5.2 requires it
+    abort_command(port);
+    return true;
+  }
+  cmd_lba48_transform(port, cmd == ATA_CMD_READ_EXT);
+  d->req_nb_sectors = 1;
+  sector_read(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_write_pio(unsigned port, Bit8u cmd)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  cmd_lba48_transform(port, cmd == ATA_CMD_WRITE_EXT);
+  d->req_nb_sectors = 1;
+  d->status = AHCI_TFD_STS_DSC | AHCI_TFD_STS_DRDY;
+  pio_transfer(port, 512);
+  sector_write(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_read_dma(unsigned port, Bit8u cmd)
+{
+  cmd_lba48_transform(port, cmd == ATA_CMD_READDMA_EXT);
+  sector_dma(port, false);
+  return false;
+}
+
+bool bx_ahci_c::cmd_write_dma(unsigned port, Bit8u cmd)
+{
+  cmd_lba48_transform(port, cmd == ATA_CMD_WRITEDMA_EXT);
+  sector_dma(port, true);
+  return false;
+}
+
+// image writes are not cached, nothing to flush
+bool bx_ahci_c::cmd_flush_cache(unsigned port)
+{
+  s.port[port].drive.status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  cmd_done(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_read_native_max(unsigned port, Bit8u cmd)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+  Bit64u nb_sectors = pr->hdimage->hd_size / 512;
+
+  if (nb_sectors == 0) {
+    abort_command(port);
+  } else {
+    // report the native maximum with the default translation
+    Bit16u aheads = d->heads, asectors = d->sectors;
+    d->heads = pr->hdimage->heads;
+    d->sectors = pr->hdimage->spt;
+    cmd_lba48_transform(port, cmd == ATA_CMD_READ_NATIVE_MAX_EXT);
+    set_sector(port, nb_sectors - 1);
+    d->heads = aheads;
+    d->sectors = asectors;
+  }
+  return true;
+}
+
+// INITIALIZE DEVICE PARAMETERS
+bool bx_ahci_c::cmd_specify(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  // ATA-2 D.2.8 limits IDENTIFY DEVICE word 56, and the count, to 1..255
+  if ((d->nsector == 0) || (d->nsector > 255)) {
+    abort_command(port);
+    return true;
+  }
+  d->heads = (d->select & ATA_DEV_HS) + 1;
+  d->sectors = (Bit16u) d->nsector;
+  return true;
+}
+
+bool bx_ahci_c::cmd_set_features(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  switch (d->feature) {
+    case 0x02: // write cache enable
+      d->write_cache = true;
+      return true;
+    case 0x82: // write cache disable
+      d->write_cache = false;
+      return cmd_flush_cache(port);
+    case 0xcc: // reverting to power-on defaults enable
+      d->reset_reverts = true;
+      return true;
+    case 0x66: // reverting to power-on defaults disable
+      d->reset_reverts = false;
+      return true;
+    case 0xaa: // read look-ahead enable
+    case 0x55: // read look-ahead disable
+    case 0x05: // set advanced power management mode
+    case 0x85: // disable advanced power management mode
+    case 0x69: // NOP
+    case 0x67: // NOP
+    case 0x96: // NOP
+    case 0x9a: // NOP
+    case 0x42: // enable Automatic Acoustic Mode
+    case 0xc2: // disable Automatic Acoustic Mode
+      return true;
+    case 0x03: // set transfer mode
+      switch ((d->nsector & 0xff) >> 3) {
+        case 0x00: // PIO default
+        case 0x01: // PIO mode
+        case 0x02: // single word DMA mode
+        case 0x04: // multiword DMA mode
+        case 0x08: // UDMA mode
+          d->xfer_mode = (Bit8u) d->nsector;
+          return true;
+      }
+      break;
+  }
+  abort_command(port);
+  return true;
+}
+
+// EXECUTE DEVICE DIAGNOSTIC
+bool bx_ahci_c::cmd_exec_dev_diagnostic(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  // clear the device register, set_signature() does not clear LBA bit
+  d->select = ATA_DEV_ALWAYS_ON;
+  set_signature(port);
+  if (s.port[port].device_type == AHCI_DEVICE_CDROM) {
+    // packet devices return a clear status register without DRDY
+    d->status = 0;
+  } else {
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  }
+  // diagnostic code: device 0 passed (not an error, ERR stays clear)
+  d->error = 0x01;
+  // QEMU leaves the AHCI command uncompleted here (no IDE interrupt path)
+  cmd_done(port);
+  return false;
 }
 
 // pci configuration space write callback handler
@@ -764,9 +1937,7 @@ void bx_ahci_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io_len)
   // a signature FIS waiting for bus master enable
   if (bus_master_enabled()) {
     for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
-      if (s.port[p].init_d2h_pending && (s.port[p].cmd & AHCI_PxCMD_FRE)) {
-        post_init_d2h_fis(p);
-      }
+      init_d2h(p);
     }
   }
 }
