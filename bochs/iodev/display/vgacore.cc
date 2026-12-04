@@ -1286,7 +1286,7 @@ Bit8u bx_vgacore_c::get_vga_pixel(Bit16u x, Bit16u y, Bit32u raddr, unsigned row
 
   if (BX_VGA_THIS s.x_dotclockdiv2) x >>= 1;
   if ((y <= lc) || !BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
-    x += BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning;
+    x += BX_VGA_THIS s.attribute_ctrl.h_panning_current;
   }
   bit_no = 7 - (x % 8);
   byte_offset = (cga_compat_address(raddr + (x / 8), row_scan) << 2) & BX_VGA_THIS s.vgamem_mask;
@@ -1661,7 +1661,7 @@ void bx_vgacore_c::update(void)
                   y = yc + r;
                   y /= BX_VGA_THIS s.y_scanlines;
                   // pel panning in 256 color mode: 2 steps per pixel
-                  h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
+                  h_panning = BX_VGA_THIS s.attribute_ctrl.h_panning_current / 2;
                   if (y > line_compare) {
                     row_addr = (y - line_compare - 1) * line_offset;
                     if (BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
@@ -1694,7 +1694,7 @@ void bx_vgacore_c::update(void)
                 for (r=0; r<Y_TILESIZE; r++) {
                   y = yc + r;
                   y /= BX_VGA_THIS s.y_scanlines;
-                  h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
+                  h_panning = BX_VGA_THIS s.attribute_ctrl.h_panning_current / 2;
                   if (y > line_compare) {
                     row_addr = (y - line_compare - 1) * line_offset;
                     if (BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat) {
@@ -1774,7 +1774,7 @@ void bx_vgacore_c::update(void)
     tm_info.cs_end = BX_VGA_THIS s.CRTC.reg[0x0b] & 0x1f;
     tm_info.line_offset = BX_VGA_THIS s.line_offset;
     tm_info.line_compare = BX_VGA_THIS s.line_compare;
-    tm_info.h_panning = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning & 0x0f;
+    tm_info.h_panning = BX_VGA_THIS s.attribute_ctrl.h_panning_current & 0x0f;
     tm_info.v_panning = BX_VGA_THIS s.CRTC.reg[0x08] & 0x1f;
     tm_info.line_graphics = BX_VGA_THIS s.attribute_ctrl.mode_ctrl.enable_line_graphics;
     tm_info.split_hpanning = BX_VGA_THIS s.attribute_ctrl.mode_ctrl.pixel_panning_compat;
@@ -2203,7 +2203,7 @@ void bx_vgacore_c::mem_write(bx_phy_address addr, Bit8u value)
         mark_scanlines_dirty(x_tileno, y_first);
       } else if (BX_VGA_THIS s.graphics_ctrl.shift_reg == 2) {
         if (BX_VGA_THIS s.line_offset > 0) {
-          int pan = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning & 0x0f;
+          int pan = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning / 2;
           int xs;
           if (BX_VGA_THIS s.line_compare < BX_VGA_THIS s.vertical_display_end) {
             // the lower screen starts at scanline line_compare + 1
@@ -2450,6 +2450,7 @@ void bx_vgacore_c::vertical_timer(void)
   if (BX_VGA_THIS vtimer_toggle) {
     Bit16u prev_start_addr = BX_VGA_THIS s.CRTC.start_addr;
     BX_VGA_THIS s.CRTC.start_addr = (BX_VGA_THIS s.CRTC.reg[0x0c] << 8) | BX_VGA_THIS s.CRTC.reg[0x0d];
+    BX_VGA_THIS s.attribute_ctrl.h_panning_current = BX_VGA_THIS s.attribute_ctrl.horiz_pel_panning;
     if (BX_VGA_THIS s.CRTC.start_addr != prev_start_addr) {
       if (BX_VGA_THIS s.graphics_ctrl.graphics_alpha) {
         BX_VGA_THIS vga_redraw_area(0, 0, BX_VGA_THIS s.last_xres, BX_VGA_THIS s.last_yres);

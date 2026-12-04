@@ -174,6 +174,7 @@ protected:
       Bit8u    overscan_color;
       Bit8u    color_plane_enable;
       Bit8u    horiz_pel_panning;
+      Bit8u    h_panning_current;
       Bit8u    color_select;
       struct {
         bool graphics_alpha;
