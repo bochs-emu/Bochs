@@ -29,6 +29,8 @@
 #define AHCI_MAX_PORTS       6
 #define AHCI_NUM_CMD_SLOTS   32
 #define AHCI_MMIO_SIZE       0x1000
+// delay from command issue to command execution, in microseconds
+#define AHCI_CMD_DELAY       10
 
 // Generic Host Control registers (spec 3.1)
 #define AHCI_REG_CAP         0x00
@@ -155,7 +157,85 @@
 #define AHCI_RFIS_SDBFIS     0x58
 
 // FIS types
-#define AHCI_FIS_TYPE_REG_D2H 0x34
+#define AHCI_FIS_TYPE_REG_H2D   0x27
+#define AHCI_FIS_TYPE_REG_D2H   0x34
+#define AHCI_FIS_TYPE_PIO_SETUP 0x5f
+
+// H2D Register FIS: C bit (command register update) in byte 1
+#define AHCI_FIS_H2D_C          0x80
+
+// Command header DW0 (spec 4.2.2)
+#define AHCI_CMD_ATAPI       (1 << 5)
+#define AHCI_CMD_WRITE       (1 << 6)
+#define AHCI_CMD_CLR_BUSY    (1 << 10)
+
+// Command table layout (spec 4.2.3)
+#define AHCI_CMD_TBL_CFIS    0x00
+#define AHCI_CMD_TBL_ACMD    0x40
+#define AHCI_CMD_TBL_PRDT    0x80
+#define AHCI_PRDT_ENTRY_SIZE 16
+#define AHCI_PRDT_DBC_MASK   0x003fffff
+
+// ATA task file
+#define ATA_ERR_ABRT         0x04
+#define ATA_STAT_DF          0x20
+#define ATA_DEV_ALWAYS_ON    0xa0
+#define ATA_DEV_LBA          0x40
+#define ATA_DEV_HS           0x0f
+#define ATA_CTL_SRST         0x04
+
+// ATA commands
+#define ATA_CMD_DEVICE_RESET        0x08
+#define ATA_CMD_RECAL               0x10
+#define ATA_CMD_READ                0x20
+#define ATA_CMD_READ_ONCE           0x21
+#define ATA_CMD_READ_EXT            0x24
+#define ATA_CMD_READDMA_EXT         0x25
+#define ATA_CMD_READ_NATIVE_MAX_EXT 0x27
+#define ATA_CMD_MULTREAD_EXT        0x29
+#define ATA_CMD_WRITE               0x30
+#define ATA_CMD_WRITE_ONCE          0x31
+#define ATA_CMD_WRITE_EXT           0x34
+#define ATA_CMD_WRITEDMA_EXT        0x35
+#define ATA_CMD_MULTWRITE_EXT       0x39
+#define ATA_CMD_WRITE_VERIFY        0x3c
+#define ATA_CMD_VERIFY              0x40
+#define ATA_CMD_VERIFY_ONCE         0x41
+#define ATA_CMD_VERIFY_EXT          0x42
+#define ATA_CMD_SEEK                0x70
+#define ATA_CMD_DIAGNOSE            0x90
+#define ATA_CMD_SPECIFY             0x91
+#define ATA_CMD_STANDBYNOW2         0x94
+#define ATA_CMD_IDLEIMMEDIATE2      0x95
+#define ATA_CMD_STANDBY2            0x96
+#define ATA_CMD_SETIDLE2            0x97
+#define ATA_CMD_CHECKPOWERMODE2     0x98
+#define ATA_CMD_SLEEPNOW2           0x99
+#define ATA_CMD_PACKET              0xa0
+#define ATA_CMD_PIDENTIFY           0xa1
+#define ATA_CMD_MULTREAD            0xc4
+#define ATA_CMD_MULTWRITE           0xc5
+#define ATA_CMD_SETMULT             0xc6
+#define ATA_CMD_READDMA             0xc8
+#define ATA_CMD_READDMA_ONCE        0xc9
+#define ATA_CMD_WRITEDMA            0xca
+#define ATA_CMD_WRITEDMA_ONCE       0xcb
+#define ATA_CMD_STANDBYNOW1         0xe0
+#define ATA_CMD_IDLEIMMEDIATE       0xe1
+#define ATA_CMD_STANDBY             0xe2
+#define ATA_CMD_SETIDLE1            0xe3
+#define ATA_CMD_CHECKPOWERMODE1     0xe5
+#define ATA_CMD_SLEEPNOW1           0xe6
+#define ATA_CMD_FLUSH_CACHE         0xe7
+#define ATA_CMD_FLUSH_CACHE_EXT     0xea
+#define ATA_CMD_IDENTIFY            0xec
+#define ATA_CMD_SETFEATURES         0xef
+#define ATA_CMD_READ_NATIVE_MAX     0xf8
+
+#define AHCI_MAX_MULT_SECTORS   16
+#define AHCI_IO_BUFFER_SECTORS  128
+// default transfer mode: UDMA mode 5
+#define AHCI_XFER_MODE_DEFAULT  0x45
 
 enum {
   AHCI_DEVICE_NONE = 0,
@@ -165,6 +245,36 @@ enum {
 
 class device_image_t;
 class cdrom_base_c;
+
+enum {
+  AHCI_PORT_STATE_RUN = 0,
+  AHCI_PORT_STATE_RESET   // SRST set by a control FIS, waiting for SRST clear
+};
+
+// ATA device behind a port (shadow registers and settings)
+typedef struct {
+  Bit8u  feature;
+  Bit8u  hob_feature;
+  Bit8u  error;
+  Bit8u  status;
+  Bit32u nsector;         // FIS count bytes 15:0, 0 means 256 / 65536
+  Bit8u  sector;
+  Bit8u  lcyl;
+  Bit8u  hcyl;
+  Bit8u  hob_sector;
+  Bit8u  hob_lcyl;
+  Bit8u  hob_hcyl;
+  Bit8u  select;
+  bool   lba48;
+  // current CHS translation (INITIALIZE DEVICE PARAMETERS)
+  Bit16u heads;
+  Bit16u sectors;
+  Bit8u  mult_sectors;
+  Bit8u  xfer_mode;       // SET FEATURES transfer mode
+  bool   write_cache;
+  bool   reset_reverts;
+  Bit32u req_nb_sectors;
+} ahci_drive_t;
 
 typedef struct {
   // port registers
@@ -185,10 +295,24 @@ typedef struct {
   Bit32u sntf;
   // device reset signature FIS not yet posted to the received FIS area
   bool init_d2h_pending;
+  Bit8u port_state;
+  // a command failed: no new commands until software clears PxCMD.ST
+  bool cmd_error;
+  ahci_drive_t drive;
+  // command in progress (commands complete inside the timer handler,
+  // so this is not part of the saved state)
+  int    busy_slot;
+  bool   done_first_drq;
+  Bit16u cmd_opts;
+  Bit16u cmd_prdtl;
+  Bit64u cmd_hdr;
+  Bit64u cmd_tbl;
+  Bit32u io_buffer_offset;  // bytes moved through the PRDT (PxPRDBC)
   // attached device (not part of the saved state)
   Bit8u device_type;
   device_image_t *hdimage;
   cdrom_base_c *cdrom;
+  int statusbar_id;
 } ahci_port_t;
 
 class bx_ahci_c : public bx_pci_device_c {
@@ -213,15 +337,66 @@ private:
   void hba_reset(void);
   void port_reset(unsigned port);
   void device_reset(unsigned port);
-  void post_init_d2h_fis(unsigned port);
+  void drive_reset(unsigned port);
+  void ide_reset(unsigned port);
+  void set_signature(unsigned port);
+  void init_d2h(unsigned port);
   void write_port_cmd(unsigned port, Bit32u value);
   void write_port_sctl(unsigned port, Bit32u value);
   Bit32u read_port_reg(unsigned port, Bit32u reg);
   void write_port_reg(unsigned port, Bit32u reg, Bit32u value, Bit32u byte_mask);
   bool bus_master_enabled(void) const { return (pci_conf[0x04] & 0x04) != 0; }
   void update_irq(void);
+  void trigger_irq(unsigned port, Bit32u irq);
+
+  // command list processing
+  static void timer_handler(void *this_ptr);
+  void timer(void);
+  void start_cmd_timer(void);
+  void check_cmd(unsigned port);
+  void handle_cmd(unsigned port, unsigned slot);
+  void handle_reg_h2d_fis(unsigned port, unsigned slot, const Bit8u *cmd_fis);
+  void clear_cmd_issue(unsigned port, unsigned slot);
+  void cmd_done(unsigned port);
+  bool write_fis_d2h(unsigned port, bool d2h_fis_i);
+  void write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i);
+  int  prdt_transfer(unsigned port, Bit8u *buf, Bit32u len, bool to_guest);
+  void commit_buf(unsigned port, Bit32u tx_bytes);
+
+  // ATA device
+  void exec_cmd(unsigned port, Bit8u cmd);
+  void abort_command(unsigned port);
+  void transfer_stop(unsigned port);
+  void pio_transfer(unsigned port, Bit32u size);
+  Bit64s get_sector(unsigned port);
+  void set_sector(unsigned port, Bit64s sector_num);
+  void cmd_lba48_transform(unsigned port, bool lba48);
+  bool sect_range_ok(unsigned port, Bit64u sector, Bit64u nb_sectors);
+  bool read_sectors(unsigned port, Bit64s sector_num, unsigned n);
+  bool write_sectors(unsigned port, Bit64s sector_num, unsigned n);
+  void identify(unsigned port);
+  void sector_read(unsigned port);
+  void sector_write(unsigned port);
+  void sector_dma(unsigned port, bool is_write);
+  void dma_error(unsigned port);
+  bool cmd_identify(unsigned port);
+  bool cmd_verify(unsigned port, Bit8u cmd);
+  bool cmd_set_multiple_mode(unsigned port);
+  bool cmd_read_pio(unsigned port, Bit8u cmd);
+  bool cmd_write_pio(unsigned port, Bit8u cmd);
+  bool cmd_read_multiple(unsigned port, Bit8u cmd);
+  bool cmd_write_multiple(unsigned port, Bit8u cmd);
+  bool cmd_read_dma(unsigned port, Bit8u cmd);
+  bool cmd_write_dma(unsigned port, Bit8u cmd);
+  bool cmd_flush_cache(unsigned port);
+  bool cmd_read_native_max(unsigned port, Bit8u cmd);
+  bool cmd_specify(unsigned port);
+  bool cmd_set_features(unsigned port);
+  bool cmd_exec_dev_diagnostic(unsigned port);
 
   Bit8u devfunc;
+  int timer_index;
+  Bit8u *io_buffer;
 
   struct {
     Bit32u cap;
