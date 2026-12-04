@@ -178,6 +178,7 @@
 
 // ATA task file
 #define ATA_ERR_ABRT         0x04
+#define ATA_ERR_MC           0x20
 #define ATA_STAT_DF          0x20
 #define ATA_DEV_ALWAYS_ON    0xa0
 #define ATA_DEV_LBA          0x40
@@ -232,6 +233,12 @@
 #define ATA_CMD_SETFEATURES         0xef
 #define ATA_CMD_READ_NATIVE_MAX     0xf8
 
+// ATAPI
+#define ATAPI_PACKET_SIZE       12
+// interrupt reason in the sector count register
+#define ATAPI_INT_REASON_CD     0x01
+#define ATAPI_INT_REASON_IO     0x02
+
 #define AHCI_MAX_MULT_SECTORS   16
 #define AHCI_IO_BUFFER_SECTORS  128
 // default transfer mode: UDMA mode 5
@@ -245,6 +252,7 @@ enum {
 
 class device_image_t;
 class cdrom_base_c;
+class scsi_device_t;
 
 enum {
   AHCI_PORT_STATE_RUN = 0,
@@ -306,10 +314,16 @@ typedef struct {
   Bit64u cmd_hdr;
   Bit64u cmd_tbl;
   Bit32u io_buffer_offset;  // bytes moved through the PRDT (PxPRDBC)
+  Bit8u  atapi_packet[16];  // ATAPI command (ACMD) of the current command
+  bool   atapi_dma;
+  // ATAPI media change reporting: 1 = report not ready, 2 = unit attention
+  Bit8u  cdrom_changed;
+  bool   status_changed;    // media change requested by the runtime config
   // attached device (not part of the saved state)
   Bit8u device_type;
   device_image_t *hdimage;
   cdrom_base_c *cdrom;
+  scsi_device_t *scsi_dev;
   int statusbar_id;
 } ahci_port_t;
 
@@ -346,6 +360,14 @@ private:
   bool bus_master_enabled(void) const { return (pci_conf[0x04] & 0x04) != 0; }
   void update_irq(void);
   void trigger_irq(unsigned port, Bit32u irq);
+
+  // CD-ROM media change
+  static void runtime_config_handler(void *this_ptr);
+  void runtime_config(void);
+  void set_cd_media(unsigned port, bool inserted);
+  static Bit64s cdrom_status_handler(bx_param_c *param, bool set, Bit64s val);
+  static const char *cdrom_path_handler(bx_param_string_c *param, bool set,
+                                        const char *oldval, const char *val, int maxlen);
 
   // command list processing
   static void timer_handler(void *this_ptr);
@@ -392,9 +414,30 @@ private:
   bool cmd_set_features(unsigned port);
   bool cmd_exec_dev_diagnostic(unsigned port);
 
+  // ATAPI device
+  static void scsi_completion(void *dev, int reason, Bit32u tag, Bit32u arg);
+  void atapi_identify(unsigned port);
+  bool cmd_identify_packet(unsigned port);
+  bool cmd_device_reset(unsigned port);
+  bool cmd_packet(unsigned port);
+  void atapi_cmd(unsigned port);
+  void atapi_cmd_ok(unsigned port);
+  void atapi_cmd_error(unsigned port, Bit8u sense_key);
+  void atapi_check_status(unsigned port);
+  Bit32u atapi_byte_count_limit(unsigned port);
+  void atapi_reply_pio(unsigned port, Bit32u size);
+  void atapi_reply_dma(unsigned port);
+  void atapi_scsi_done(unsigned port);
+
   Bit8u devfunc;
   int timer_index;
+  int rt_conf_id;
   Bit8u *io_buffer;
+  // result of the SCSI command in progress (SCSI commands complete inside
+  // the timer handler)
+  bool scsi_done;
+  Bit32u scsi_status;
+  Bit32u scsi_data_len;
 
   struct {
     Bit32u cap;
