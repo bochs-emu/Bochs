@@ -929,9 +929,9 @@ static bool svm_vmexit_saves_nrip(int reason)
   if (reason < SVM_VMEXIT_EXCEPTION) return true; // CR and DR accesses
 
   switch(reason) {
-  case SVM_VMEXIT_EXCEPTION + BX_BP_EXCEPTION:
-  case SVM_VMEXIT_EXCEPTION + BX_OF_EXCEPTION:
-  case SVM_VMEXIT_EXCEPTION + BX_BR_EXCEPTION:
+  case SVM_VMEXIT_BP_EXCEPTION:
+  case SVM_VMEXIT_OF_EXCEPTION:
+  case SVM_VMEXIT_BR_EXCEPTION:
     return true;
 
   case SVM_VMEXIT_TASK_SWITCH:
