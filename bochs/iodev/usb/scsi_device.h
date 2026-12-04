@@ -235,6 +235,8 @@ public:
   void set_inserted(bool value);
   bool get_inserted() const { return inserted; }
   bool get_locked() const { return locked; }
+  Bit8u get_sense_key() const { return sense; }
+  void set_sense(Bit8u _sense, Bit8u _asc, Bit8u _ascq) { sense = _sense; asc = _asc; ascq = _ascq; }
   static void seek_timer_handler(void *);
   bool save_requests(const char *path);
   void restore_requests(const char *path);
