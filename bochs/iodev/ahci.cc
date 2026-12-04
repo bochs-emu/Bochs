@@ -37,6 +37,7 @@
 #include "ahci.h"
 #include "hdimage/hdimage.h"
 #include "hdimage/cdrom.h"
+#include "usb/scsi_device.h"
 
 #define LOG_THIS theAHCI->
 
@@ -200,7 +201,11 @@ bx_ahci_c::bx_ahci_c()
   memset((void*)&s, 0, sizeof(s));
   devfunc = 0x00;
   timer_index = BX_NULL_TIMER_HANDLE;
+  rt_conf_id = -1;
   io_buffer = NULL;
+  scsi_done = false;
+  scsi_status = 0;
+  scsi_data_len = 0;
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
     s.port[p].busy_slot = -1;
     s.port[p].statusbar_id = -1;
@@ -209,10 +214,24 @@ bx_ahci_c::bx_ahci_c()
 
 bx_ahci_c::~bx_ahci_c()
 {
+  char name[8];
+
+  if (rt_conf_id >= 0) {
+    SIM->unregister_runtime_config_handler(rt_conf_id);
+  }
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
     if (s.port[p].hdimage != NULL) {
       s.port[p].hdimage->close();
       delete s.port[p].hdimage;
+    }
+    if (s.port[p].scsi_dev != NULL) {
+      delete s.port[p].scsi_dev;
+      sprintf(name, "port%d", p);
+      bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+      SIM->get_param_string("path", base)->set_handler(NULL);
+      SIM->get_param_enum("status", base)->set_handler(NULL);
+      sprintf(name, "sata%d", p);
+      ((bx_list_c*) SIM->get_param(BXPN_MENU_RUNTIME_CDROM))->remove(name);
     }
     if (s.port[p].cdrom != NULL) {
       delete s.port[p].cdrom;
@@ -260,6 +279,9 @@ void bx_ahci_c::init(void)
 
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
     attach_device(p);
+    if ((s.port[p].device_type == AHCI_DEVICE_CDROM) && (rt_conf_id < 0)) {
+      rt_conf_id = SIM->register_runtime_config_handler(this, runtime_config_handler);
+    }
   }
 
   BX_INFO(("AHCI initialized"));
@@ -301,9 +323,12 @@ void bx_ahci_c::attach_device(unsigned port)
     pr->statusbar_id = bx_gui->register_statusitem(sbtext, 1);
   } else if (pr->device_type == AHCI_DEVICE_CDROM) {
     pr->cdrom = DEV_hdimage_init_cdrom(path);
+    // the SCSI device executes the ATAPI commands
+    pr->scsi_dev = new scsi_device_t(pr->cdrom, 0, scsi_completion, this);
     if (SIM->get_param_enum("status", base)->get() == BX_INSERTED) {
       if (pr->cdrom->insert_cdrom()) {
         BX_INFO(("port %d: CD-ROM '%s'", port, path));
+        pr->scsi_dev->set_inserted(true);
       } else {
         BX_INFO(("port %d: CD-ROM media '%s' not present", port, path));
         SIM->get_param_enum("status", base)->set(BX_EJECTED);
@@ -311,6 +336,16 @@ void bx_ahci_c::attach_device(unsigned port)
     } else {
       BX_INFO(("port %d: CD-ROM, media ejected", port));
     }
+    // media change at runtime
+    bx_list_c *cdrom_rt = (bx_list_c*) SIM->get_param(BXPN_MENU_RUNTIME_CDROM);
+    sprintf(name, "sata%d", port);
+    bx_list_c *menu = new bx_list_c(cdrom_rt, name, base->get_title());
+    menu->set_options(menu->SERIES_ASK | menu->USE_BOX_TITLE);
+    menu->add(SIM->get_param("path", base));
+    menu->add(SIM->get_param("status", base));
+    base->set_device_param(pr);
+    SIM->get_param_string("path", base)->set_handler(cdrom_path_handler);
+    SIM->get_param_enum("status", base)->set_handler(cdrom_status_handler);
   }
 }
 
@@ -403,6 +438,94 @@ void bx_ahci_c::after_restore_state(void)
       start_cmd_timer();
     }
   }
+}
+
+// CD-ROM media change
+
+void bx_ahci_c::runtime_config_handler(void *this_ptr)
+{
+  ((bx_ahci_c *) this_ptr)->runtime_config();
+}
+
+void bx_ahci_c::runtime_config(void)
+{
+  char name[8];
+
+  for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
+    if (s.port[p].status_changed) {
+      sprintf(name, "port%d", p);
+      bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+      bool inserted = (SIM->get_param_enum("status", base)->get() == BX_INSERTED);
+      set_cd_media(p, false);
+      if (inserted) {
+        set_cd_media(p, true);
+      }
+      // setting the status parameter above marks the port changed again
+      s.port[p].status_changed = false;
+    }
+  }
+}
+
+void bx_ahci_c::set_cd_media(unsigned port, bool inserted)
+{
+  ahci_port_t *pr = &s.port[port];
+  char name[8];
+
+  sprintf(name, "port%d", port);
+  bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+  if (inserted) {
+    const char *path = SIM->get_param_string("path", base)->getptr();
+    if (pr->cdrom->insert_cdrom(path)) {
+      BX_INFO(("port %d: CD-ROM media '%s' inserted", port, path));
+      pr->scsi_dev->set_inserted(true);
+      // the guest is told about the new media by its next command
+      pr->cdrom_changed = 1;
+    } else {
+      BX_ERROR(("port %d: could not open CD-ROM media '%s'", port, path));
+      inserted = false;
+    }
+  } else if (pr->scsi_dev->get_inserted()) {
+    pr->cdrom->eject_cdrom();
+    pr->scsi_dev->set_inserted(false);
+    BX_INFO(("port %d: CD-ROM media ejected", port));
+  }
+  SIM->get_param_enum("status", base)->set(inserted ? BX_INSERTED : BX_EJECTED);
+}
+
+Bit64s bx_ahci_c::cdrom_status_handler(bx_param_c *param, bool set, Bit64s val)
+{
+  if (set) {
+    ahci_port_t *pr = (ahci_port_t *) param->get_parent()->get_device_param();
+    if (pr != NULL) {
+      if ((val == BX_INSERTED) || !pr->scsi_dev->get_locked()) {
+        pr->status_changed = true;
+      } else {
+        BX_ERROR(("cdrom tray locked: eject failed"));
+        return BX_INSERTED;
+      }
+    }
+  }
+  return val;
+}
+
+const char *bx_ahci_c::cdrom_path_handler(bx_param_string_c *param, bool set,
+                                          const char *oldval, const char *val, int maxlen)
+{
+  if (set) {
+    if (strlen(val) < 1) {
+      val = "none";
+    }
+    ahci_port_t *pr = (ahci_port_t *) param->get_parent()->get_device_param();
+    if (pr != NULL) {
+      if (!pr->scsi_dev->get_locked()) {
+        pr->status_changed = true;
+      } else {
+        val = oldval;
+        BX_ERROR(("cdrom tray locked: path change failed"));
+      }
+    }
+  }
+  return val;
 }
 
 // HBA and port reset
@@ -957,7 +1080,10 @@ void bx_ahci_c::handle_reg_h2d_fis(unsigned port, unsigned slot, const Bit8u *cm
   d->hob_feature = cmd_fis[11];
   d->nsector = (cmd_fis[13] << 8) | cmd_fis[12];
 
-  // ATAPI packet (ACMD) is handled by the PACKET command (not implemented yet)
+  // copy the ATAPI command packet for the PACKET command
+  if (pr->cmd_opts & AHCI_CMD_ATAPI) {
+    memcpy(pr->atapi_packet, &cmd_fis[AHCI_CMD_TBL_ACMD], sizeof(pr->atapi_packet));
+  }
 
   d->error = 0;
   pr->done_first_drq = false;
@@ -1197,9 +1323,12 @@ static unsigned ahci_ata_cmd_flags(Bit8u cmd)
     case ATA_CMD_CHECKPOWERMODE1:
     case ATA_CMD_READ_NATIVE_MAX:
       return AHCI_HD_OK | AHCI_SET_DSC;
+    case ATA_CMD_DEVICE_RESET:
+    case ATA_CMD_PACKET:
+    case ATA_CMD_PIDENTIFY:
+      return AHCI_CD_OK;
     default:
-      // DEVICE RESET, PACKET and IDENTIFY PACKET DEVICE come with ATAPI
-      // support, DATA SET MANAGEMENT and SMART are not implemented
+      // DATA SET MANAGEMENT and SMART are not implemented
       return 0;
   }
 }
@@ -1291,6 +1420,15 @@ void bx_ahci_c::exec_cmd(unsigned port, Bit8u cmd)
       break;
     case ATA_CMD_SETFEATURES:
       complete = cmd_set_features(port);
+      break;
+    case ATA_CMD_DEVICE_RESET:
+      complete = cmd_device_reset(port);
+      break;
+    case ATA_CMD_PACKET:
+      complete = cmd_packet(port);
+      break;
+    case ATA_CMD_PIDENTIFY:
+      complete = cmd_identify_packet(port);
       break;
     default:
       // RECALIBRATE, SEEK and the power management commands
@@ -1691,7 +1829,7 @@ bool bx_ahci_c::cmd_identify(unsigned port)
   }
   set_signature(port);
   abort_command(port);
-  return true;
+  return false;
 }
 
 bool bx_ahci_c::cmd_verify(unsigned port, Bit8u cmd)
@@ -1893,6 +2031,324 @@ bool bx_ahci_c::cmd_exec_dev_diagnostic(unsigned port)
   // QEMU leaves the AHCI command uncompleted here (no IDE interrupt path)
   cmd_done(port);
   return false;
+}
+
+// ATAPI device (QEMU hw/ide/atapi.c transport, the commands are executed
+// by the SCSI device)
+
+#define ATAPI_ALLOW_UA  0x01  // allowed while UNIT ATTENTION is pending
+#define ATAPI_NONDATA   0x02  // never transfers data
+#define ATAPI_CONDDATA  0x04  // transfers data depending on the CDB
+
+#define ATAPI_ASC_MEDIUM_MAY_HAVE_CHANGED 0x28
+#define ATAPI_ASC_MEDIUM_NOT_PRESENT      0x3a
+
+static unsigned ahci_atapi_cmd_flags(Bit8u cmd)
+{
+  switch (cmd) {
+    case 0x03: // REQUEST SENSE
+    case 0x12: // INQUIRY
+    case 0x46: // GET CONFIGURATION
+    case 0x4a: // GET EVENT STATUS NOTIFICATION
+      return ATAPI_ALLOW_UA;
+    case 0x00: // TEST UNIT READY
+    case 0x1b: // START STOP UNIT
+    case 0x1e: // PREVENT ALLOW MEDIUM REMOVAL
+    case 0x2b: // SEEK
+    case 0x35: // SYNCHRONIZE CACHE
+    case 0xbb: // SET CD SPEED
+      return ATAPI_NONDATA;
+    case 0xbe: // READ CD
+      return ATAPI_CONDDATA;
+    default:
+      return 0;
+  }
+}
+
+// CDB length of the SCSI command group, the ATAPI packet is always 12 bytes
+static Bit8u ahci_scsi_cdb_len(Bit8u cmd)
+{
+  switch (cmd >> 5) {
+    case 0:
+      return 6;
+    case 1:
+    case 2:
+      return 10;
+    case 4:
+      return 16;
+    default:
+      return 12;
+  }
+}
+
+// The SCSI device may pass its request instead of dev after a read error,
+// so dev is not used. Commands run synchronously from the timer handler.
+void bx_ahci_c::scsi_completion(void *dev, int reason, Bit32u tag, Bit32u arg)
+{
+  if (reason == SCSI_REASON_DONE) {
+    theAHCI->scsi_done = true;
+    theAHCI->scsi_status = arg;
+  } else {
+    theAHCI->scsi_data_len = arg;
+  }
+}
+
+// IDENTIFY PACKET DEVICE data
+void bx_ahci_c::atapi_identify(unsigned port)
+{
+  Bit8u *p = io_buffer;
+  char serial[21];
+  char name[8];
+
+  sprintf(name, "port%d", port);
+  bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+
+  memset(p, 0, 512);
+  // removable CD-ROM, 50us response, 12 byte packets
+  ahci_put_le16(p, 0, (2 << 14) | (5 << 8) | (1 << 7) | (2 << 5));
+  sprintf(serial, "BXSATA%05d", port);
+  ahci_padstr(p, 10, serial, 20);          // serial number
+  ahci_put_le16(p, 20, 3);                 // buffer type
+  ahci_put_le16(p, 21, 512);               // cache size in sectors
+  ahci_put_le16(p, 22, 4);                 // ecc bytes
+  ahci_padstr(p, 23, "ALPHA1", 8);         // firmware version
+  ahci_padstr(p, 27, SIM->get_param_string("model", base)->getptr(), 40);
+  ahci_put_le16(p, 48, 1);                 // dword I/O
+  ahci_put_le16(p, 49, (1 << 9) | (1 << 8)); // DMA and LBA supported
+  ahci_put_le16(p, 53, 7);                 // words 54-58,64-70,88 are valid
+  ahci_put_le16(p, 62, 7);                 // single word DMA 0-2 supported
+  ahci_put_le16(p, 63, 7);                 // multiword DMA 0-2 supported
+  ahci_put_le16(p, 64, 3);                 // PIO3-4 supported
+  ahci_put_le16(p, 65, 0xb4);              // minimum multiword DMA cycle time
+  ahci_put_le16(p, 66, 0xb4);              // recommended multiword DMA cycle time
+  ahci_put_le16(p, 67, 0x12c);             // minimum PIO cycle time
+  ahci_put_le16(p, 68, 0xb4);              // minimum PIO cycle time with IORDY
+  ahci_put_le16(p, 71, 30);
+  ahci_put_le16(p, 72, 30);
+  ahci_put_le16(p, 80, 0x1e);              // ATA/ATAPI-1 -> ATA/ATAPI-4
+  ahci_put_le16(p, 88, 0x3f | (1 << 13));  // UDMA0-5 supported, UDMA5 selected
+}
+
+bool bx_ahci_c::cmd_identify_packet(unsigned port)
+{
+  atapi_identify(port);
+  s.port[port].drive.status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  pio_transfer(port, 512);
+  transfer_stop(port);
+  return false;
+}
+
+// DEVICE RESET: the device reports its signature with a clear status
+bool bx_ahci_c::cmd_device_reset(unsigned port)
+{
+  ide_reset(port);
+  s.port[port].drive.status = 0;
+  cmd_done(port);
+  return false;
+}
+
+bool bx_ahci_c::cmd_packet(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+
+  // overlapping commands not supported
+  if (d->feature & 0x02) {
+    abort_command(port);
+    return false;
+  }
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  pr->atapi_dma = (d->feature & 0x01) != 0;
+  d->nsector = 1;
+  // command packet DRQ, the packet comes from the ACMD area
+  pio_transfer(port, ATAPI_PACKET_SIZE);
+  atapi_cmd(port);
+  return false;
+}
+
+void bx_ahci_c::atapi_cmd(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+  Bit8u cmd = pr->atapi_packet[0];
+  unsigned flags = ahci_atapi_cmd_flags(cmd);
+
+  BX_DEBUG(("port %d: ATAPI command 0x%02x", port, cmd));
+  // while UNIT ATTENTION is pending only the commands flagged ALLOW_UA run
+  if ((pr->scsi_dev->get_sense_key() == SENSE_UNIT_ATTENTION) && !(flags & ATAPI_ALLOW_UA)) {
+    atapi_check_status(port);
+    return;
+  }
+  // a changed CD is reported as ejected and then as loaded, so that guests
+  // not using GET EVENT STATUS NOTIFICATION detect the tray open/close
+  if (!(flags & ATAPI_ALLOW_UA) && pr->scsi_dev->get_inserted() && pr->cdrom_changed) {
+    if (pr->cdrom_changed == 1) {
+      pr->scsi_dev->set_sense(SENSE_NOT_READY, ATAPI_ASC_MEDIUM_NOT_PRESENT, 0);
+      atapi_cmd_error(port, SENSE_NOT_READY);
+      pr->cdrom_changed = 2;
+    } else {
+      pr->scsi_dev->set_sense(SENSE_UNIT_ATTENTION, ATAPI_ASC_MEDIUM_MAY_HAVE_CHANGED, 0);
+      atapi_cmd_error(port, SENSE_UNIT_ATTENTION);
+      pr->cdrom_changed = 0;
+    }
+    return;
+  }
+  // a PIO data command needs a byte count limit, the command is aborted
+  // at the ATA level without one
+  if (!(flags & (ATAPI_NONDATA | ATAPI_CONDDATA)) && !pr->atapi_dma &&
+      (atapi_byte_count_limit(port) == 0)) {
+    abort_command(port);
+    return;
+  }
+
+  scsi_done = false;
+  scsi_status = STATUS_GOOD;
+  Bit32s len = pr->scsi_dev->scsi_send_command(0, pr->atapi_packet, ahci_scsi_cdb_len(cmd), 0, false);
+  if (len > 0) {
+    if (pr->atapi_dma) {
+      atapi_reply_dma(port);
+    } else {
+      atapi_reply_pio(port, (Bit32u) len);
+    }
+  } else if (len < 0) {
+    // the SCSI CD-ROM fails data-out commands
+    pr->scsi_dev->scsi_write_data(0);
+  }
+  atapi_scsi_done(port);
+
+  // keep the status parameter in sync after an eject by the guest
+  char name[8];
+  sprintf(name, "port%d", port);
+  bx_list_c *base = (bx_list_c*) SIM->get_param(name, SIM->get_param(BXPN_AHCI));
+  if (!pr->scsi_dev->get_inserted() && (SIM->get_param_enum("status", base)->get() == BX_INSERTED)) {
+    SIM->get_param_enum("status", base)->set(BX_EJECTED);
+    pr->status_changed = false;
+  }
+}
+
+// complete the ATAPI command with the result of the SCSI command
+void bx_ahci_c::atapi_scsi_done(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  if (!scsi_done) {
+    BX_ERROR(("port %d: SCSI command 0x%02x did not complete", port, pr->atapi_packet[0]));
+    pr->scsi_dev->scsi_cancel_io(0);
+    pr->scsi_dev->set_sense(SENSE_HARDWARE_ERROR, 0, 0);
+    atapi_cmd_error(port, SENSE_HARDWARE_ERROR);
+  } else if (scsi_status == STATUS_GOOD) {
+    atapi_cmd_ok(port);
+  } else {
+    atapi_cmd_error(port, pr->scsi_dev->get_sense_key());
+  }
+}
+
+void bx_ahci_c::atapi_cmd_ok(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->error = 0;
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  d->nsector = (d->nsector & ~7) | ATAPI_INT_REASON_IO | ATAPI_INT_REASON_CD;
+  transfer_stop(port);
+}
+
+// the sense data of the SCSI device has already been set
+void bx_ahci_c::atapi_cmd_error(unsigned port, Bit8u sense_key)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  BX_DEBUG(("port %d: ATAPI command 0x%02x failed, sense key %d", port,
+            s.port[port].atapi_packet[0], sense_key));
+  d->error = sense_key << 4;
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_ERR;
+  d->nsector = (d->nsector & ~7) | ATAPI_INT_REASON_IO | ATAPI_INT_REASON_CD;
+  transfer_stop(port);
+}
+
+// UNIT ATTENTION pending: report it with the media change error bit
+void bx_ahci_c::atapi_check_status(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->error = ATA_ERR_MC | (SENSE_UNIT_ATTENTION << 4);
+  d->status = AHCI_TFD_STS_ERR;
+  d->nsector = 0;
+  transfer_stop(port);
+}
+
+Bit32u bx_ahci_c::atapi_byte_count_limit(unsigned port)
+{
+  const ahci_drive_t *d = &s.port[port].drive;
+  Bit32u bcl = d->lcyl | (d->hcyl << 8);
+
+  return (bcl == 0xffff) ? 0xfffe : bcl;
+}
+
+// PIO data-in: size bytes from the SCSI device in DRQ blocks of at most the
+// byte count limit
+void bx_ahci_c::atapi_reply_pio(unsigned port, Bit32u size)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+  Bit8u *buf = NULL;
+  Bit32u avail = 0;
+
+  // the byte count limit must be even if it splits the transfer
+  Bit32u bcl = atapi_byte_count_limit(port) & ~1;
+  if (bcl == 0) bcl = 2;
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+  while (size > 0) {
+    Bit32u block = (size > bcl) ? bcl : size;
+    // gather the DRQ block from the SCSI data buffers
+    Bit32u fill = 0;
+    while (fill < block) {
+      if (avail == 0) {
+        scsi_data_len = 0;
+        pr->scsi_dev->scsi_read_data(0);
+        if (scsi_done || (scsi_data_len == 0)) {
+          return;
+        }
+        buf = pr->scsi_dev->scsi_get_buf(0);
+        avail = scsi_data_len;
+      }
+      Bit32u n = block - fill;
+      if (n > avail) n = avail;
+      memcpy(io_buffer + fill, buf, n);
+      buf += n;
+      avail -= n;
+      fill += n;
+    }
+    d->nsector = (d->nsector & ~7) | ATAPI_INT_REASON_IO;
+    d->lcyl = (Bit8u) block;
+    d->hcyl = (Bit8u) (block >> 8);
+    pio_transfer(port, block);
+    size -= block;
+  }
+  // all data moved, the SCSI command completes with the next read
+  if (!scsi_done) {
+    pr->scsi_dev->scsi_read_data(0);
+  }
+}
+
+// DMA data-in: all data of the SCSI device through the PRDT
+void bx_ahci_c::atapi_reply_dma(unsigned port)
+{
+  ahci_port_t *pr = &s.port[port];
+
+  pr->drive.status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC | AHCI_TFD_STS_DRQ;
+  pr->io_buffer_offset = 0;
+  for (;;) {
+    scsi_data_len = 0;
+    pr->scsi_dev->scsi_read_data(0);
+    if (scsi_done || (scsi_data_len == 0)) {
+      return;
+    }
+    // data beyond the end of the PRDT is dropped
+    int n = prdt_transfer(port, pr->scsi_dev->scsi_get_buf(0), scsi_data_len, true);
+    if (n > 0) {
+      commit_buf(port, (Bit32u) n);
+    }
+  }
 }
 
 // pci configuration space write callback handler
