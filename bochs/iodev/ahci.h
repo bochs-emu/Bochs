@@ -296,8 +296,6 @@ typedef struct {
   // device reset signature FIS not yet posted to the received FIS area
   bool init_d2h_pending;
   Bit8u port_state;
-  // a command failed: no new commands until software clears PxCMD.ST
-  bool cmd_error;
   ahci_drive_t drive;
   // command in progress (commands complete inside the timer handler,
   // so this is not part of the saved state)
