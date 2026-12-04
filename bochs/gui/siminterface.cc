@@ -1336,8 +1336,9 @@ static int bx_restore_getline(FILE *fp, char *line, int maxlen)
   char *ret = fgets(line, maxlen - 1, fp);
   line[maxlen - 1] = '\0';
   int len = (int)strlen(line);
-  if ((len > 0) && (line[len - 1] < ' '))
-    line[len - 1] = '\0';
+  // strip all trailing control characters (handles both LF and CR/LF line endings)
+  while ((len > 0) && (line[len - 1] < ' '))
+    line[--len] = '\0';
   return (ret != NULL) ? len : 0;
 }
 
@@ -1461,8 +1462,14 @@ bool bx_real_sim_c::restore_bochs_param(bx_list_c *root, const char *sr_path, co
                           fclose(fp2);
                           return 0;
                         }
+                        if (fgetc(fp2) != EOF) {
+                          BX_ERROR(("restore_bochs_param(): '%s' is larger than parameter '%s' (" FMT_LL "u bytes), extra data ignored",
+                                    devdata, pname, (Bit64u) dparam->get_size()));
+                        }
                         fclose(fp2);
                       } else {
+                        BX_ERROR(("restore_bochs_param(): cannot open '%s' for parameter '%s': %s",
+                                  devdata, pname, strerror(errno)));
                         fclose(fp);
                         return 0;
                       }
@@ -1497,18 +1504,25 @@ bool bx_real_sim_c::restore_bochs_param(bx_list_c *root, const char *sr_path, co
                     } else {
                       fseeko64(*fpp, 0, SEEK_SET);
                     }
-                    if (*fpp != NULL) {
-                      char *buffer = new char[4096];
-                      while (!feof(fp2)) {
-                        size_t chars = fread(buffer, 1, 4096, fp2);
-                        fwrite(buffer, 1, chars, *fpp);
-                      }
-                      delete [] buffer;
-                      fflush(*fpp);
+                    if (*fpp == NULL) {
+                      BX_ERROR(("restore_bochs_param(): cannot create backing store file for parameter '%s': %s",
+                                pname, strerror(errno)));
+                      fclose(fp2);
+                      fclose(fp);
+                      return 0;
                     }
+                    char *buffer = new char[4096];
+                    while (!feof(fp2)) {
+                      size_t chars = fread(buffer, 1, 4096, fp2);
+                      fwrite(buffer, 1, chars, *fpp);
+                    }
+                    delete [] buffer;
+                    fflush(*fpp);
                     ((bx_shadow_filedata_c*)param)->restore(fp2);
                     fclose(fp2);
                   } else {
+                    BX_ERROR(("restore_bochs_param(): cannot open '%s' for parameter '%s': %s",
+                              devdata, pname, strerror(errno)));
                     fclose(fp);
                     return 0;
                   }
@@ -1528,7 +1542,7 @@ bool bx_real_sim_c::restore_bochs_param(bx_list_c *root, const char *sr_path, co
     } while (!feof(fp));
     fclose(fp);
   } else {
-    BX_ERROR(("restore_bochs_param(): error in file open"));
+    BX_ERROR(("restore_bochs_param(): cannot open '%s': %s", devstate, strerror(errno)));
     return 0;
   }
 
@@ -1539,9 +1553,12 @@ bool bx_real_sim_c::restore_hardware()
 {
   bx_list_c *sr_list = get_bochs_root();
   int ndev = sr_list->get_size();
+  const char *sr_path = get_param_string(BXPN_RESTORE_PATH)->getptr();
   for (int dev=0; dev<ndev; dev++) {
-    if (!restore_bochs_param(sr_list, get_param_string(BXPN_RESTORE_PATH)->getptr(), sr_list->get(dev)->get_name()))
+    if (!restore_bochs_param(sr_list, sr_path, sr_list->get(dev)->get_name())) {
+      BX_ERROR(("restore_hardware(): failed to restore '%s' from '%s'", sr_list->get(dev)->get_name(), sr_path));
       return 0;
+    }
   }
   return 1;
 }
