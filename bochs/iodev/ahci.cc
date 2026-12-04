@@ -369,7 +369,6 @@ void bx_ahci_c::register_state(void)
     BXRS_HEX_PARAM_FIELD(port, sntf, s.port[p].sntf);
     BXRS_PARAM_BOOL(port, init_d2h_pending, s.port[p].init_d2h_pending);
     BXRS_HEX_PARAM_FIELD(port, port_state, s.port[p].port_state);
-    BXRS_PARAM_BOOL(port, cmd_error, s.port[p].cmd_error);
     ahci_drive_t *d = &s.port[p].drive;
     bx_list_c *drive = new bx_list_c(port, "drive");
     BXRS_HEX_PARAM_FIELD(drive, feature, d->feature);
@@ -400,7 +399,7 @@ void bx_ahci_c::after_restore_state(void)
   bx_pci_device_c::after_restore_pci_state();
   update_irq();
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
-    if ((s.port[p].cmd & AHCI_PxCMD_ST) && s.port[p].ci && !s.port[p].cmd_error) {
+    if ((s.port[p].cmd & AHCI_PxCMD_ST) && s.port[p].ci) {
       start_cmd_timer();
     }
   }
@@ -435,7 +434,6 @@ void bx_ahci_c::port_reset(unsigned port)
   pr->ci = 0;
   pr->sntf = 0;
   pr->port_state = AHCI_PORT_STATE_RUN;
-  pr->cmd_error = false;
   pr->busy_slot = -1;
   device_reset(port);
 }
@@ -796,7 +794,6 @@ void bx_ahci_c::write_port_cmd(unsigned port, Bit32u value)
     pr->cmd &= ~(AHCI_PxCMD_ST | AHCI_PxCMD_CR | AHCI_PxCMD_CCS_MASK);
     pr->ci = 0;
     pr->sact = 0;
-    pr->cmd_error = false;
   }
   if ((pr->cmd & AHCI_PxCMD_ST) && pr->ci) {
     start_cmd_timer();
@@ -873,9 +870,10 @@ void bx_ahci_c::check_cmd(unsigned port)
   ahci_port_t *pr = &s.port[port];
 
   if (!(pr->cmd & AHCI_PxCMD_ST)) return;
-  // after a failed command the HBA stops until software clears PxCMD.ST
-  // (spec 6.2.2), QEMU keeps processing the following slots
-  for (unsigned slot = 0; (slot < AHCI_NUM_CMD_SLOTS) && pr->ci && !pr->cmd_error; slot++) {
+  // like QEMU, a failed command (still set in PxCI) does not stop the
+  // engine: it runs again when software writes PxCI. Guests rely on it,
+  // e.g. SeaBIOS before 1.16.3 never clears PxCMD.ST after a timeout.
+  for (unsigned slot = 0; (slot < AHCI_NUM_CMD_SLOTS) && pr->ci; slot++) {
     if (pr->ci & (1 << slot)) {
       handle_cmd(port, slot);
     }
@@ -996,9 +994,6 @@ void bx_ahci_c::cmd_done(unsigned port)
   // PxCI is cleared after the D2H FIS has been received, but the FIS raises
   // the interrupt, so the two are done in reverse order
   write_fis_d2h(port, true);
-  if (pr->drive.status & AHCI_TFD_STS_ERR) {
-    pr->cmd_error = true;
-  }
 }
 
 bool bx_ahci_c::write_fis_d2h(unsigned port, bool d2h_fis_i)
