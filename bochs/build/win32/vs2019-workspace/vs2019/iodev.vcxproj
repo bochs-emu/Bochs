@@ -215,6 +215,7 @@
     </Bscmake>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\iodev\ahci.cc" />
     <ClCompile Include="..\iodev\acpi.cc" />
     <ClCompile Include="..\iodev\acpi_tables.cc" />
     <ClCompile Include="..\iodev\applesmc.cc" />
@@ -249,6 +250,7 @@
     <ClCompile Include="..\iodev\virt_timer.cc" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\iodev\ahci.h" />
     <ClInclude Include="..\iodev\acpi.h" />
     <ClInclude Include="..\iodev\acpi_dsdt_aml.h" />
     <ClInclude Include="..\iodev\acpi_tables.h" />

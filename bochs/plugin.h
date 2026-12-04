@@ -64,6 +64,7 @@ extern "C" {
 #define BX_PLUGIN_NE2K      "ne2k"
 #define BX_PLUGIN_EXTFPUIRQ "extfpuirq"
 #define BX_PLUGIN_PCIDEV    "pcidev"
+#define BX_PLUGIN_AHCI      "ahci"
 #define BX_PLUGIN_USB_UHCI  "usb_uhci"
 #define BX_PLUGIN_USB_OHCI  "usb_ohci"
 #define BX_PLUGIN_USB_EHCI  "usb_ehci"
@@ -437,6 +438,7 @@ PLUGIN_ENTRY_FOR_MODULE(pci);
 PLUGIN_ENTRY_FOR_MODULE(pci2isa);
 PLUGIN_ENTRY_FOR_MODULE(pci_ide);
 PLUGIN_ENTRY_FOR_MODULE(pcidev);
+PLUGIN_ENTRY_FOR_MODULE(ahci);
 PLUGIN_ENTRY_FOR_MODULE(usb_uhci);
 PLUGIN_ENTRY_FOR_MODULE(usb_ohci);
 PLUGIN_ENTRY_FOR_MODULE(usb_ehci);
