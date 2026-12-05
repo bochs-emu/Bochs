@@ -23,9 +23,8 @@
 #define NEED_CPU_REG_SHORTCUTS 1
 #include "bochs.h"
 #include "cpu.h"
+#include "pc_system.h"
 #define LOG_THIS BX_CPU_THIS_PTR
-
-#include <stdlib.h>
 
 #define HW_RANDOM_GENERATOR_READY (1)
 
@@ -34,46 +33,16 @@ bool hw_rand_ready()
   return HW_RANDOM_GENERATOR_READY;
 }
 
-// provide a byte of data from Hardware Random Generator (TBD: implement as device)
-Bit8u hw_rand8()
+// provide 64 bits of data from Hardware Random Generator (TBD: implement as device)
+// the splitmix64 finalizer over the system time, this CPU's instruction count and the seed: a restored run gets
+// the same numbers, and with clock sync 'none' (seed 0) so does every run
+Bit64u BX_CPU_C::hw_rand64(void)
 {
-  return rand() & 0xff;     // hack using std C rand() function
-}
-
-// provide a 16-bit of data from Hardware Random Generator (TBD: implement as device)
-Bit16u hw_rand16()
-{
-  Bit16u val_16 = 0;
-
-  val_16 |= hw_rand8();
-  val_16 <<= 8;
-  val_16 |= hw_rand8();
-
-  return val_16;
-}
-
-// provide a 32-bit of data from Hardware Random Generator (TBD: implement as device)
-Bit32u hw_rand32()
-{
-  Bit32u val_32 = 0;
-
-  val_32 |= hw_rand16();
-  val_32 <<= 16;
-  val_32 |= hw_rand16();
-
-  return val_32;
-}
-
-// provide a 64-bit of data from Hardware Random Generator (TBD: implement as device)
-Bit64u hw_rand64()
-{
-  Bit64u val_64 = 0;
-
-  val_64 |= hw_rand32();
-  val_64 <<= 32;
-  val_64 |= hw_rand32();
-
-  return val_64;
+  Bit64u z = bx_pc_system.time_ticks() * BX_CONST64(0x9e3779b97f4a7c15) + BX_CPU_THIS_PTR icount +
+             ((Bit64u) BX_CPU_ID << 56) + BX_CPU_THIS_PTR rand_seed;
+  z = (z ^ (z >> 30)) * BX_CONST64(0xbf58476d1ce4e5b9);
+  z = (z ^ (z >> 27)) * BX_CONST64(0x94d049bb133111eb);
+  return z ^ (z >> 31);
 }
 
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::RDRAND_Ew(bxInstruction_c *i)
@@ -91,7 +60,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::RDRAND_Ew(bxInstruction_c *i)
   clearEFlagsOSZAPC();
 
   if (HW_RANDOM_GENERATOR_READY) {
-    val_16 = hw_rand16();
+    val_16 = (Bit16u) hw_rand64();
     assert_CF();
   }
 
@@ -115,7 +84,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::RDRAND_Ed(bxInstruction_c *i)
   clearEFlagsOSZAPC();
 
   if (HW_RANDOM_GENERATOR_READY) {
-    val_32 = hw_rand32();
+    val_32 = (Bit32u) hw_rand64();
     assert_CF();
   }
 
@@ -165,7 +134,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::RDSEED_Ew(bxInstruction_c *i)
   clearEFlagsOSZAPC();
 
   if (HW_RANDOM_GENERATOR_READY) {
-    val_16 = hw_rand16();
+    val_16 = (Bit16u) hw_rand64();
     assert_CF();
   }
 
@@ -189,7 +158,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::RDSEED_Ed(bxInstruction_c *i)
   clearEFlagsOSZAPC();
 
   if (HW_RANDOM_GENERATOR_READY) {
-    val_32 = hw_rand32();
+    val_32 = (Bit32u) hw_rand64();
     assert_CF();
   }
 

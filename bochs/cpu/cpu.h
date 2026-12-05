@@ -1067,6 +1067,8 @@ public: // for now...
 #endif
 #endif
 
+  Bit64u rand_seed;      // RDRAND / RDSEED: 0 with clock sync 'none', else the host time at start
+
 #if BX_CPU_LEVEL >= 6
   xcr0_t xcr0;
   Bit32u xcr0_suppmask, ia32_xss_suppmask;
@@ -5081,6 +5083,7 @@ public: // for now...
 #if BX_SUPPORT_X86_64
   BX_SMF void RDSEED_Eq(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
+  BX_SMF Bit64u hw_rand64(void);
 
 #if BX_SUPPORT_X86_64
   // 64 bit extensions

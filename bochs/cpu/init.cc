@@ -83,8 +83,6 @@ BX_CPU_C::BX_CPU_C(unsigned id): bx_cpuid(id)
 #endif
 
   stats = NULL;
-
-  srand(time(NULL)); // initialize random generator for RDRAND/RDSEED
 }
 
 enum {
@@ -255,6 +253,11 @@ void BX_CPU_C::initialize(void)
   // ignore bad MSRS if user asked for it
   BX_CPU_THIS_PTR ignore_bad_msrs = SIM->get_param_bool(BXPN_IGNORE_BAD_MSRS)->get();
 #endif
+
+  // RDRAND / RDSEED take nothing from the host with clock sync 'none'
+  BX_CPU_THIS_PTR rand_seed = 0;
+  if (SIM->get_param_enum(BXPN_CLOCK_SYNC)->get() != BX_CLOCK_SYNC_NONE)
+    BX_CPU_THIS_PTR rand_seed = (Bit64u) time(NULL);
 
   init_SMRAM();
 
