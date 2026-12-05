@@ -271,7 +271,7 @@ void bx_ahci_c::init(void)
 
   s.cap = (AHCI_MAX_PORTS - 1) | ((AHCI_NUM_CMD_SLOTS - 1) << AHCI_CAP_NCS_SHIFT) |
           AHCI_CAP_PMD | AHCI_CAP_SAM | (3 << AHCI_CAP_ISS_SHIFT) |
-          AHCI_CAP_SCLO | AHCI_CAP_S64A;
+          AHCI_CAP_SCLO | AHCI_CAP_SNCQ | AHCI_CAP_S64A;
   s.pi = (1 << AHCI_MAX_PORTS) - 1;
 
   io_buffer = new Bit8u[AHCI_IO_BUFFER_SECTORS * 512];
@@ -1068,6 +1068,14 @@ void bx_ahci_c::handle_reg_h2d_fis(unsigned port, unsigned slot, const Bit8u *cm
     return;
   }
 
+  // READ/WRITE FPDMA QUEUED, on a CD-ROM they are aborted by exec_cmd
+  if (((cmd_fis[2] == ATA_CMD_READ_FPDMA_QUEUED) ||
+       (cmd_fis[2] == ATA_CMD_WRITE_FPDMA_QUEUED)) &&
+      (pr->device_type == AHCI_DEVICE_DISK)) {
+    process_ncq_command(port, slot, cmd_fis);
+    return;
+  }
+
   // load the shadow registers from the FIS
   d->feature = cmd_fis[3];
   d->sector = cmd_fis[4];       // LBA 7:0
@@ -1194,6 +1202,112 @@ void bx_ahci_c::write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i)
 
   if (d->status & AHCI_TFD_STS_ERR) {
     trigger_irq(port, AHCI_PxIS_TFES);
+  }
+}
+
+// NCQ (QEMU process_ncq_command / execute_ncq_command / ncq_cb). The command
+// is queued (PxCI cleared, the tag stays set in PxSACT), the data is moved and
+// the completion is reported with a Set Device Bits FIS. Commands complete
+// inside the timer handler, so no tag is ever still in use here.
+void bx_ahci_c::process_ncq_command(unsigned port, unsigned slot, const Bit8u *cmd_fis)
+{
+  ahci_port_t *pr = &s.port[port];
+  ahci_drive_t *d = &pr->drive;
+  unsigned tag = cmd_fis[12] >> 3;
+  bool is_write = (cmd_fis[2] == ATA_CMD_WRITE_FPDMA_QUEUED);
+
+  // PxCI is cleared after the D2H FIS (without the I bit) has been received,
+  // but the FIS can raise an interrupt on error, so the two are done in
+  // reverse order
+  clear_cmd_issue(port, slot);
+  write_fis_d2h(port, false);
+
+  Bit64s sector_num = ((Bit64s) cmd_fis[10] << 40) | ((Bit64s) cmd_fis[9] << 32) |
+                      ((Bit64s) cmd_fis[8] << 24) | ((Bit64s) cmd_fis[6] << 16) |
+                      ((Bit64s) cmd_fis[5] << 8) | cmd_fis[4];
+  // the sector count is in the feature field, 0 means 65536
+  Bit32u n = (cmd_fis[11] << 8) | cmd_fis[3];
+  if (n == 0) n = 0x10000;
+  BX_DEBUG(("port %d slot %d: NCQ %s tag %d sector " FMT_LL "d count %d (sact=0x%08x)",
+            port, slot, is_write ? "write" : "read", tag, sector_num, n, pr->sact));
+  if (tag != slot) {
+    BX_DEBUG(("port %d: NCQ tag %d does not match slot %d", port, tag, slot));
+  }
+
+  pr->io_buffer_offset = 0;
+  int prep_size = prdt_transfer(port, NULL, n * 512, false);
+  if ((prep_size < 0) || ((Bit32u) prep_size < n * 512)) {
+    // like QEMU: no Set Device Bits FIS, only the overflow interrupt
+    BX_ERROR(("port %d: PRDT length for NCQ command is smaller than the requested size", port));
+    ncq_err(port);
+    trigger_irq(port, AHCI_PxIS_OFS);
+    return;
+  }
+  bool ok = sect_range_ok(port, sector_num, n);
+  while (ok && (n > 0)) {
+    Bit32u chunk = (n > AHCI_IO_BUFFER_SECTORS) ? AHCI_IO_BUFFER_SECTORS : n;
+    if (is_write) {
+      prdt_transfer(port, io_buffer, chunk * 512, false);
+      ok = write_sectors(port, sector_num, chunk);
+    } else {
+      ok = read_sectors(port, sector_num, chunk);
+      if (ok) {
+        prdt_transfer(port, io_buffer, chunk * 512, true);
+      }
+    }
+    // QEMU does not update PxPRDBC for NCQ commands
+    pr->io_buffer_offset += chunk * 512;
+    sector_num += chunk;
+    n -= chunk;
+  }
+  if (ok) {
+    d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_DSC;
+    write_fis_sdb(port, 1 << tag);
+  } else {
+    // a failed command does not clear its PxSACT bit
+    ncq_err(port);
+    write_fis_sdb(port, 0);
+  }
+}
+
+void bx_ahci_c::ncq_err(unsigned port)
+{
+  ahci_drive_t *d = &s.port[port].drive;
+
+  d->error = ATA_ERR_ABRT;
+  d->status = AHCI_TFD_STS_DRDY | AHCI_TFD_STS_ERR;
+}
+
+// Set Device Bits FIS: report the completed NCQ tags
+void bx_ahci_c::write_fis_sdb(unsigned port, Bit32u finished)
+{
+  ahci_port_t *pr = &s.port[port];
+  const ahci_drive_t *d = &pr->drive;
+  Bit8u fis[8];
+
+  if (!(pr->cmd & AHCI_PxCMD_FR) || !bus_master_enabled()) {
+    return;
+  }
+  fis[0] = AHCI_FIS_TYPE_SDB;
+  fis[1] = (1 << 6);                    // interrupt bit, always set for NCQ
+  fis[2] = d->status & 0x77;
+  fis[3] = d->error;
+  fis[4] = (Bit8u) finished;            // SActive
+  fis[5] = (Bit8u) (finished >> 8);
+  fis[6] = (Bit8u) (finished >> 16);
+  fis[7] = (Bit8u) (finished >> 24);
+  bx_phy_address addr = (((bx_phy_address) pr->fbu) << 32) | pr->fb;
+  DEV_MEM_WRITE_PHYSICAL_DMA(addr + AHCI_RFIS_SDBFIS, sizeof(fis), fis);
+
+  // update the shadow registers, except BSY and DRQ
+  pr->tfd = (d->error << 8) | (d->status & 0x77) | (pr->tfd & 0x88);
+  pr->sact &= ~finished;
+
+  // TFES is raised if ERR is set, regardless of the I bit
+  if (d->status & AHCI_TFD_STS_ERR) {
+    trigger_irq(port, AHCI_PxIS_TFES);
+  } else {
+    trigger_irq(port, AHCI_PxIS_SDBS);
   }
 }
 
@@ -1686,6 +1800,8 @@ void bx_ahci_c::identify(unsigned port)
   ahci_put_le16(p, 66, 120);
   ahci_put_le16(p, 67, 120);
   ahci_put_le16(p, 68, 120);
+  ahci_put_le16(p, 75, AHCI_NUM_CMD_SLOTS - 1); // NCQ queue depth
+  ahci_put_le16(p, 76, (1 << 8));          // NCQ supported
   ahci_put_le16(p, 80, 0xf0);              // ATA3 -> ATA6 supported
   ahci_put_le16(p, 81, 0x16);              // conforms to ATA5
   // 14=NOP supported, 5=WCACHE supported

@@ -160,6 +160,7 @@
 #define AHCI_FIS_TYPE_REG_H2D   0x27
 #define AHCI_FIS_TYPE_REG_D2H   0x34
 #define AHCI_FIS_TYPE_PIO_SETUP 0x5f
+#define AHCI_FIS_TYPE_SDB       0xa1
 
 // H2D Register FIS: C bit (command register update) in byte 1
 #define AHCI_FIS_H2D_C          0x80
@@ -203,6 +204,8 @@
 #define ATA_CMD_VERIFY              0x40
 #define ATA_CMD_VERIFY_ONCE         0x41
 #define ATA_CMD_VERIFY_EXT          0x42
+#define ATA_CMD_READ_FPDMA_QUEUED   0x60
+#define ATA_CMD_WRITE_FPDMA_QUEUED  0x61
 #define ATA_CMD_SEEK                0x70
 #define ATA_CMD_DIAGNOSE            0x90
 #define ATA_CMD_SPECIFY             0x91
@@ -377,6 +380,9 @@ private:
   void handle_cmd(unsigned port, unsigned slot);
   void handle_reg_h2d_fis(unsigned port, unsigned slot, const Bit8u *cmd_fis);
   void clear_cmd_issue(unsigned port, unsigned slot);
+  void process_ncq_command(unsigned port, unsigned slot, const Bit8u *cmd_fis);
+  void ncq_err(unsigned port);
+  void write_fis_sdb(unsigned port, Bit32u finished);
   void cmd_done(unsigned port);
   bool write_fis_d2h(unsigned port, bool d2h_fis_i);
   void write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i);
