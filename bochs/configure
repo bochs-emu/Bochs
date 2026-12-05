@@ -24072,14 +24072,22 @@ fi
 printf '%s\n' "yes" >&6; }
       printf '%s\n' "#define HAVE_LIBREADLINE 1" >>confdefs.h
 
-      READLINE_LIB="-lreadline"
+      if test "$enable_static_link" = yes; then
+        READLINE_LIB="-lreadline -ltermcap"
+      else
+        READLINE_LIB="-lreadline"
+	  fi
       use_readline=1
     elif test "$rl_with_curses_ok" = yes; then
       { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf '%s\n' "yes" >&6; }
       printf '%s\n' "#define HAVE_LIBREADLINE 1" >>confdefs.h
 
-      READLINE_LIB="-lreadline -lcurses"
+      if test "$enable_static_link" = yes; then
+        READLINE_LIB="-lreadline -lcurses -ltermcap"
+      else
+        READLINE_LIB="-lreadline -lcurses"
+      fi
       use_readline=1
     else
       { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
@@ -26706,7 +26714,7 @@ if test "$with_sdl2" = yes; then
   GUI_CFLAGS="$GUI_CFLAGS $SDL2_CFLAGS"
   GUI_CXXFLAGS="$GUI_CXXFLAGS $SDL2_CFLAGS"
   if test "$enable_static_link" = yes; then
-    GUI_LINK_OPTS_SDL="`sdl2-config --static-libs`"
+    GUI_LINK_OPTS_SDL2="`sdl2-config --static-libs`"
   else
     GUI_LINK_OPTS_SDL2="`sdl2-config --libs`"
   fi
