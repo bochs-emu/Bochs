@@ -101,6 +101,51 @@ Changes after Bochs 3.1 release:
     chassis and memory device structures) when applesmc is configured
 
 - I/O Devices
+  - AHCI (NEW)
+    ! Experimental AHCI (Serial ATA) controller compatible with Intel ICH9, 6 ports for hard disks (with NCQ)
+      and CD-ROMs (new 'ahci' bochsrc option, configure option --enable-ahci)
+  - Hard drive / HD image
+    - VVFAT: Fixed LongName handling in vvfat disks
+    - VVFAT: Adding path prefix "fat32:" forces using FAT32 file system
+    - VBOX: Fixed data corruption in images with more than 4GB of allocated data
+    - VMWARE3: Fixed data corruption on Windows hosts (image files were opened in text mode) and loss of
+      the last written data on close
+    - Undoable/volatile images: fixed crash and double free when opening the image fails
+    - Undoable/volatile images and vvfat: initialize the redolog bitmap state on create (a written sector could be
+      read back from the base image)
+    - VPC: fixed multi-sector reads of dynamic VHD images and sequential read/write of fixed VHD images
+    - VVFAT: reject files of 4 GB and more on Windows hosts (were mapped with a wrong size)
+    - CONCAT: fixed uninitialized number of parts, lseek(SEEK_END), a memory leak and split read/write at
+      part boundaries (data corruption on requests spanning two parts)
+    - VVFAT: do not crash on blank or malformed lines in vvfat_attr.cfg
+    - IDE: save/restore the LBA48 flag (disk corruption after restoring a state saved during an LBA48 transfer) (#963)
+    - Faster access to growing, undoable, volatile, VBOX, VMWARE4, VHDX and VPC images
+    - Undoable/volatile images: fixed multi-sector reads mixing changed and unchanged sectors (wrong data read from the base image)
+    - VBOX, VMWARE4: cached data is written to the image before saving the simulation state
+    - VVFAT: guest-written directory and FAT data is bounds checked when committing changes (host memory corruption)
+  - CD-ROM
+    - Model parameter now supports format "VENDOR:PRODUCT:REV" for ATAPI inquiry
+    - Fixed MODE SENSE(6) header and response lengths and GET PERFORMANCE maximum number of descriptors
+    - READ CD/READ(12): reject out of range LBA and too large transfer lengths
+  - Floppy
+    - Fixed parameters decoding of the RESTORE command
+    - Reject read/write/verify of sector number 0
+    - Do not continue DMA transfer after the command finished
+    - Fixed sector transfer timing (was no delay at all for media with 18 or more sectors per track)
+    - Controller reset delay increased to 50 us (Linux failed to detect the floppy controller with too short delay)
+  - PCI and chipset
+    - Fixed guest-to-host heap corruption on PCI configuration space accesses crossing the 0xCFC-0xCFF window
+    - i440FX: fixed write-1-to-clear handling of the PCI status register
+    - PIIX3: asserted PCI interrupt lines now follow PIRQ routing changes
+    - Lower the INTx line on reset of GeForce, USB host controllers, NE2000 and PCI Pseudo-NIC, OR all devices
+      sharing a PIRQ at the IOAPIC input (lost or stuck PCI interrupts)
+    - PIIX3: restore the default I/O APIC base on reset
+    - Fixed loading of PCI option ROM images (partial reads, uninitialized ROM padding)
+    - ACPI: unmap the PM/SMBus I/O windows when reset clears their BARs
+    - ACPI: fixed SMBus register decoding, written SMBus register values are kept
+    - Fixed spurious rejection of read-only memory handlers (e.g. PCI option ROM) after other memory handlers were unregistered (#932)
+    - Added 'ich7ide' choice to pci advopts (pci: advopts=ich7ide)
+      Report the PCI IDE controller as ICH7 IDE (stock Mac OS X has no driver for PIIX IDE)
   - VGA
     - Setting wrong VBE "dispi ID" do not cause PANIC anymore
     - Fixed guest-to-host heap buffer overflow in text mode with high CRTC start address
@@ -175,48 +220,6 @@ Changes after Bochs 3.1 release:
       - #1012: Add Direct3D stencil operation values (stencil buffer demos with NV40)
       - #1017: Implement register combiners bias and scale (shadows in shadow mapping demo with NV20 and NV35)
       - #1026, #1029, #1031, #1034: Faster vertex / pixel shader processing (shader cache) and VRAM access (14-25% speedup per change in 3D demos)
-  - Hard drive / HD image
-    - VVFAT: Fixed LongName handling in vvfat disks
-    - VVFAT: Adding path prefix "fat32:" forces using FAT32 file system
-    - VBOX: Fixed data corruption in images with more than 4GB of allocated data
-    - VMWARE3: Fixed data corruption on Windows hosts (image files were opened in text mode) and loss of
-      the last written data on close
-    - Undoable/volatile images: fixed crash and double free when opening the image fails
-    - Undoable/volatile images and vvfat: initialize the redolog bitmap state on create (a written sector could be
-      read back from the base image)
-    - VPC: fixed multi-sector reads of dynamic VHD images and sequential read/write of fixed VHD images
-    - VVFAT: reject files of 4 GB and more on Windows hosts (were mapped with a wrong size)
-    - CONCAT: fixed uninitialized number of parts, lseek(SEEK_END), a memory leak and split read/write at
-      part boundaries (data corruption on requests spanning two parts)
-    - VVFAT: do not crash on blank or malformed lines in vvfat_attr.cfg
-    - IDE: save/restore the LBA48 flag (disk corruption after restoring a state saved during an LBA48 transfer) (#963)
-    - Faster access to growing, undoable, volatile, VBOX, VMWARE4, VHDX and VPC images
-    - Undoable/volatile images: fixed multi-sector reads mixing changed and unchanged sectors (wrong data read from the base image)
-    - VBOX, VMWARE4: cached data is written to the image before saving the simulation state
-    - VVFAT: guest-written directory and FAT data is bounds checked when committing changes (host memory corruption)
-  - CD-ROM
-    - Model parameter now supports format "VENDOR:PRODUCT:REV" for ATAPI inquiry
-    - Fixed MODE SENSE(6) header and response lengths and GET PERFORMANCE maximum number of descriptors
-    - READ CD/READ(12): reject out of range LBA and too large transfer lengths
-  - Floppy
-    - Fixed parameters decoding of the RESTORE command
-    - Reject read/write/verify of sector number 0
-    - Do not continue DMA transfer after the command finished
-    - Fixed sector transfer timing (was no delay at all for media with 18 or more sectors per track)
-    - Controller reset delay increased to 50 us (Linux failed to detect the floppy controller with too short delay)
-  - PCI and chipset
-    - Fixed guest-to-host heap corruption on PCI configuration space accesses crossing the 0xCFC-0xCFF window
-    - i440FX: fixed write-1-to-clear handling of the PCI status register
-    - PIIX3: asserted PCI interrupt lines now follow PIRQ routing changes
-    - Lower the INTx line on reset of GeForce, USB host controllers, NE2000 and PCI Pseudo-NIC, OR all devices
-      sharing a PIRQ at the IOAPIC input (lost or stuck PCI interrupts)
-    - PIIX3: restore the default I/O APIC base on reset
-    - Fixed loading of PCI option ROM images (partial reads, uninitialized ROM padding)
-    - ACPI: unmap the PM/SMBus I/O windows when reset clears their BARs
-    - ACPI: fixed SMBus register decoding, written SMBus register values are kept
-    - Fixed spurious rejection of read-only memory handlers (e.g. PCI option ROM) after other memory handlers were unregistered (#932)
-    - Added 'ich7ide' choice to pci advopts (pci: advopts=ich7ide)
-      Report the PCI IDE controller as ICH7 IDE (stock Mac OS X has no driver for PIIX IDE)
   - Interrupt controllers and timers
     - IOAPIC: implemented Remote IRR for level triggered interrupts
     - IOAPIC: a level triggered entry programmed while its input line is already asserted now delivers the interrupt
