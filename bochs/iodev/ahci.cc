@@ -404,6 +404,13 @@ void bx_ahci_c::register_state(void)
     BXRS_HEX_PARAM_FIELD(port, sntf, s.port[p].sntf);
     BXRS_PARAM_BOOL(port, init_d2h_pending, s.port[p].init_d2h_pending);
     BXRS_HEX_PARAM_FIELD(port, port_state, s.port[p].port_state);
+    if (s.port[p].hdimage != NULL) {
+      s.port[p].hdimage->register_state(port);
+    }
+    if (s.port[p].scsi_dev != NULL) {
+      s.port[p].scsi_dev->register_state(port, "scsidev");
+      BXRS_DEC_PARAM_FIELD(port, cdrom_changed, s.port[p].cdrom_changed);
+    }
     ahci_drive_t *d = &s.port[p].drive;
     bx_list_c *drive = new bx_list_c(port, "drive");
     BXRS_HEX_PARAM_FIELD(drive, feature, d->feature);
