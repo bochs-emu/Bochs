@@ -579,8 +579,8 @@ void bx_ahci_c::device_reset(unsigned port)
   Bit32u speed_limit = (pr->sctl >> AHCI_SCTL_SPD_SHIFT) & 0xf;
   if ((speed_limit != 0) && (speed_limit < speed)) speed = speed_limit;
   pr->ssts = AHCI_SSTS_IPM_ACTIVE | (speed << AHCI_SSTS_SPD_SHIFT) | AHCI_SSTS_DET_PHY;
-  // COMINIT received
-  pr->serr |= AHCI_SERR_DIAG_X;
+  // like QEMU, PxSERR.DIAG.X is not set: it would keep PxIS.PCS pending and
+  // Windows 7 msahci enables PxIE.PCS before its interrupt handler is connected
   drive_reset(port);
 }
 
