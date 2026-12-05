@@ -269,6 +269,20 @@ void bx_ahci_c::init(void)
   pci_conf[0x82] = 0x03; // PM spec version 1.2
   pci_conf[0x83] = 0x00;
 
+  // ICH8: section 12.1.33 (byte sized)
+  // ICH9: section 14.1.30 (word sized)
+  //  bits 7:6 = 00 = IDE mode
+  //             01 = AHCI mode
+  //             10 = RAID mode
+  //             11 = reserved
+  //     bit 5 =  0 = Up to 4 ports on controller 1 (0,1,2,3) (ex: dev 31, func 2)
+  //                    and 2 ports on controller 2 (4,5) (ex: dev 31, func 5)
+  //              1 = Up to 6 ports on controller 1 (0,1,2,3,4,5) (ex: dev 31, func 2)
+  //                    and 0 ports on controller 2 (ex: dev 31, func 5)
+  //   (specs state that in AHCI mode, bit 5 should be 1, only one controller)
+  pci_conf[0x90] = 0x60;
+  pci_conf[0x91] = 0x00;
+
   s.cap = (AHCI_MAX_PORTS - 1) | ((AHCI_NUM_CMD_SLOTS - 1) << AHCI_CAP_NCS_SHIFT) |
           AHCI_CAP_PMD | AHCI_CAP_SAM | (3 << AHCI_CAP_ISS_SHIFT) |
           AHCI_CAP_SCLO | AHCI_CAP_SNCQ | AHCI_CAP_S64A;
@@ -356,6 +370,8 @@ void bx_ahci_c::reset(unsigned type)
     pci_conf[0x05] = 0x00;
     pci_conf[0x84] = 0x00;
     pci_conf[0x85] = 0x00;
+    pci_conf[0x90] = 0x60;
+    pci_conf[0x91] = 0x00;
     for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
       s.port[p].clb = 0;
       s.port[p].clbu = 0;
