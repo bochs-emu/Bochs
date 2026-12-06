@@ -1035,7 +1035,11 @@ if test "$want_readline" = yes; then
         rl_without_curses_ok=yes ],[ AC_MSG_RESULT(no) 
     ],[])
     AC_MSG_CHECKING(if readline works with -lcurses)
-    LIBS="$LIBS -lcurses"
+    if test "$enable_static_link" = yes; then
+      LIBS="$LIBS -lcurses -ltermcap"
+    else
+      LIBS="$LIBS -lcurses"
+	fi
     AC_RUN_IFELSE([AC_LANG_SOURCE([[
       #include <stdio.h>
       #include <readline/readline.h>
