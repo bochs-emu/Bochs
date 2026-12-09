@@ -54,17 +54,17 @@ void ahci_init_options(void)
   bx_list_c *pci = (bx_list_c*) SIM->get_param("pci");
   bx_list_c *ahci = new bx_list_c(pci, "ahci", "AHCI SATA Controller");
   ahci->set_options(ahci->SHOW_PARENT | ahci->USE_BOX_TITLE);
-  new bx_param_bool_c(ahci,
+  bx_param_bool_c *enabled = new bx_param_bool_c(ahci,
     "enabled",
     "Enable AHCI emulation",
     "Enables the AHCI SATA controller emulation",
-    0);
+    1);
   for (int p = 0; p < AHCI_MAX_PORTS; p++) {
     sprintf(name, "port%d", p);
     sprintf(label, "SATA port %d", p);
     bx_list_c *port = new bx_list_c(ahci, name, label);
     port->set_options(port->SERIES_ASK);
-    new bx_param_enum_c(port,
+    bx_param_enum_c *type = new bx_param_enum_c(port,
       "type",
       "Type of SATA device",
       "Type of SATA device (disk or cdrom)",
@@ -77,17 +77,24 @@ void ahci_init_options(void)
       "Pathname of the image or physical device (cdrom only)",
       "", BX_PATHNAME_LEN);
     path->set_extension("img");
-    new bx_param_enum_c(port,
+    bx_param_enum_c *mode = new bx_param_enum_c(port,
       "mode",
       "Type of disk image",
       "Mode of the SATA harddisk",
       bx_hdimage_ctl.get_mode_names(),
       0, 0);
-    new bx_param_filename_c(port,
+    bx_param_filename_c *journal = new bx_param_filename_c(port,
       "journal",
       "Path of journal file",
       "Pathname of the journal file",
       "", BX_PATHNAME_LEN);
+    journal->set_ask_format("Enter path of journal file: [%s]");
+    bx_list_c *deplist = new bx_list_c(NULL);
+    deplist->add(journal);
+    mode->set_dependent_list(deplist, 0);
+    mode->set_dependent_bitmap(bx_hdimage_ctl.get_mode_id("undoable"), 1);
+    mode->set_dependent_bitmap(bx_hdimage_ctl.get_mode_id("volatile"), 1);
+    mode->set_dependent_bitmap(bx_hdimage_ctl.get_mode_id("vvfat"), 1);
     new bx_param_enum_c(port,
       "status",
       "Status",
@@ -100,7 +107,11 @@ void ahci_init_options(void)
       "Model name",
       "String returned by the 'identify device' command",
       "Generic SATA 1234", 41);
+    type->set_dependent_list(port->clone(), 0);
+    type->set_dependent_bitmap(AHCI_DEVICE_DISK, 0x2f);
+    type->set_dependent_bitmap(AHCI_DEVICE_CDROM, 0x33);
   }
+  enabled->set_dependent_list(ahci->clone());
 }
 
 Bit32s ahci_options_parser(const char *context, int num_params, char *params[])
