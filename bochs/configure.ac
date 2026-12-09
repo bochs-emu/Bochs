@@ -1780,9 +1780,6 @@ AC_ARG_ENABLE(ahci,
     if test "$pci" != "1"; then
       AC_MSG_ERROR([AHCI requires PCI support])
     fi
-    if test "$use_usb" != 1; then
-      AC_MSG_ERROR([AHCI requires USB support (--enable-usb)])
-    fi
     AC_DEFINE(BX_SUPPORT_AHCI, 1)
     PCI_OBJS="$PCI_OBJS ahci.o"
     use_ahci=1

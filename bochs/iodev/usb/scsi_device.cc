@@ -35,7 +35,7 @@
 #include "iodev.h"
 #include "pc_system.h"
 
-#if BX_SUPPORT_PCI && BX_SUPPORT_PCIUSB
+#if BX_SUPPORT_PCI && (BX_SUPPORT_PCIUSB || BX_SUPPORT_AHCI)
 #include "hdimage/hdimage.h"
 #include "hdimage/cdrom.h"
 #include "scsi_device.h"

@@ -25168,9 +25168,6 @@ printf '%s\n' "yes" >&6; }
     if test "$pci" != "1"; then
       as_fn_error $? "AHCI requires PCI support" "$LINENO" 5
     fi
-    if test "$use_usb" != 1; then
-      as_fn_error $? "AHCI requires USB support (--enable-usb)" "$LINENO" 5
-    fi
     printf '%s\n' "#define BX_SUPPORT_AHCI 1" >>confdefs.h
 
     PCI_OBJS="$PCI_OBJS ahci.o"
