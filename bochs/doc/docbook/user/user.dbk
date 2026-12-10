@@ -2530,7 +2530,7 @@ SMP, x86_64 support) and the devices options (e.g. PCI, USB, Cirrus graphics).
       <entry>no</entry>
       <entry>
         Enable the experimental AHCI (Serial ATA) controller with 6 ports
-        for hard disks and CD-ROMs (requires PCI and USB support).
+        for hard disks and CD-ROMs (requires PCI support).
       </entry>
     </row>
     <row>
@@ -4343,12 +4343,13 @@ native command queuing (NCQ). This option requires PCI support.
 </thead>
 <tbody>
 <row> <entry> enabled </entry> <entry> enable the controller </entry> <entry> [0 | 1] </entry> </row>
-<row> <entry> port<replaceable>N</replaceable> </entry> <entry> type of attached device </entry> <entry> [none | disk | cdrom] </entry> </row>
-<row> <entry> port<replaceable>N</replaceable>.path </entry> <entry> path of the image, CD-ROM iso file or physical CD-ROM device </entry> </row>
-<row> <entry> port<replaceable>N</replaceable>.mode </entry> <entry> image type, only valid for disks </entry> <entry> same as for the ata disks (default flat) </entry> </row>
-<row> <entry> port<replaceable>N</replaceable>.journal </entry> <entry> optional filename of the redolog for undoable, volatile and vvfat disks </entry> </row>
-<row> <entry> port<replaceable>N</replaceable>.status </entry> <entry> only valid for CD-ROMs </entry> <entry> [inserted | ejected] </entry> </row>
-<row> <entry> port<replaceable>N</replaceable>.model </entry> <entry> string returned by the identify device command </entry> <entry> default "Generic SATA 1234" </entry> </row>
+<row> <entry> port=<replaceable>N</replaceable> </entry> <entry> number of the port to configure in this line</entry>  <entry> [0 ... 5] </entry> </row>
+<row> <entry> type </entry> <entry> type of attached device on selected port </entry> <entry> [none | disk | cdrom] </entry> </row>
+<row> <entry> path </entry> <entry> path of the image, CD-ROM iso file or physical CD-ROM device </entry> </row>
+<row> <entry> mode </entry> <entry> image type, only valid for disks </entry> <entry> same as for the ata disks (default flat) </entry> </row>
+<row> <entry> journal </entry> <entry> optional filename of the redolog for undoable, volatile and vvfat disks </entry> </row>
+<row> <entry> status </entry> <entry> only valid for CD-ROMs </entry> <entry> [inserted | ejected] </entry> </row>
+<row> <entry> model </entry> <entry> string returned by the identify device command </entry> <entry> default "Generic SATA 1234" </entry> </row>
 </tbody>
 </tgroup>
 </table>

@@ -116,35 +116,30 @@ void ahci_init_options(void)
 
 Bit32s ahci_options_parser(const char *context, int num_params, char *params[])
 {
-  char name[8];
+  char name[16];
+  long nport = -1;
 
   if (!strcmp(params[0], "ahci")) {
     bx_list_c *base = (bx_list_c*) SIM->get_param(BXPN_AHCI);
     for (int i = 1; i < num_params; i++) {
-      // portN=type or portN.param=value
-      if (!strncmp(params[i], "port", 4) && (params[i][4] >= '0') && (params[i][4] <= '9')) {
-        int idx = params[i][4] - '0';
-        if (idx >= AHCI_MAX_PORTS) {
+      if (!strncmp(params[i], "enabled=", 8)) {
+        SIM->get_param_bool(BXPN_AHCI_ENABLED)->set(atol(&params[i][8]));
+      } else if (!strncmp(params[i], "port=", 5)) {
+        nport = atol(&params[i][5]);
+        if ((nport < 0) || (nport >= AHCI_MAX_PORTS)) {
           BX_ERROR(("%s: ahci: port number out of range: '%s'", context, params[i]));
           return -1;
         }
-        sprintf(name, "port%d", idx);
+      } else if (nport >= 0) {
+        sprintf(name, "port%d", (int)nport);
         bx_list_c *port = (bx_list_c*) SIM->get_param(name, base);
-        if (params[i][5] == '=') {
-          if (!SIM->get_param_enum("type", port)->set_by_name(&params[i][6])) {
-            BX_ERROR(("%s: ahci: unknown device type '%s'", context, &params[i][6]));
-            return -1;
-          }
-        } else if (params[i][5] == '.') {
-          if (SIM->parse_param_from_list(context, &params[i][6], port) < 0) {
-            return -1;
-          }
-        } else {
+        if (SIM->parse_param_from_list(context, params[i], port) < 0) {
           BX_ERROR(("%s: ahci: malformed parameter '%s'", context, params[i]));
           return -1;
         }
-      } else if (SIM->parse_param_from_list(context, params[i], base) < 0) {
-        BX_ERROR(("%s: unknown parameter '%s' for ahci ignored.", context, params[i]));
+      } else {
+        BX_ERROR(("%s: ahci: no port number selected", context));
+        return -1;
       }
     }
   } else {
@@ -158,25 +153,29 @@ Bit32s ahci_options_save(FILE *fp)
   char name[8];
 
   bx_list_c *base = (bx_list_c*) SIM->get_param(BXPN_AHCI);
-  fprintf(fp, "ahci: enabled=%d", SIM->get_param_bool("enabled", base)->get());
-  for (int p = 0; p < AHCI_MAX_PORTS; p++) {
-    sprintf(name, "port%d", p);
-    bx_list_c *port = (bx_list_c*) SIM->get_param(name, base);
-    int type = SIM->get_param_enum("type", port)->get();
-    if (type == AHCI_DEVICE_NONE) continue;
-    fprintf(fp, ", %s=%s, %s.path=\"%s\"", name, ahci_device_type_names[type], name,
-            SIM->get_param_string("path", port)->getptr());
-    if (type == AHCI_DEVICE_DISK) {
-      fprintf(fp, ", %s.mode=%s", name, SIM->get_param_enum("mode", port)->get_selected());
-      if (!SIM->get_param_string("journal", port)->isempty()) {
-        fprintf(fp, ", %s.journal=\"%s\"", name, SIM->get_param_string("journal", port)->getptr());
+  bool enabled = SIM->get_param_bool(BXPN_AHCI_ENABLED)->get();
+  if (!enabled) {
+    fprintf(fp, "ahci: enabled=0\n");
+  } else {
+    for (int p = 0; p < AHCI_MAX_PORTS; p++) {
+      sprintf(name, "port%d", p);
+      bx_list_c *port = (bx_list_c*) SIM->get_param(name, base);
+      int type = SIM->get_param_enum("type", port)->get();
+      if (type != AHCI_DEVICE_NONE) {
+        fprintf(fp, "ahci: port=%d, type=%s, path=\"%s\"", p, ahci_device_type_names[type],
+                SIM->get_param_string("path", port)->getptr());
+        if (type == AHCI_DEVICE_DISK) {
+          fprintf(fp, ", mode=%s", SIM->get_param_enum("mode", port)->get_selected());
+          if (!SIM->get_param_string("journal", port)->isempty()) {
+            fprintf(fp, ", journal=\"%s\"", SIM->get_param_string("journal", port)->getptr());
+          }
+        } else {
+          fprintf(fp, ", status=%s", SIM->get_param_enum("status", port)->get_selected());
+        }
+        fprintf(fp, ", model=\"%s\"\n", SIM->get_param_string("model", port)->getptr());
       }
-    } else {
-      fprintf(fp, ", %s.status=%s", name, SIM->get_param_enum("status", port)->get_selected());
     }
-    fprintf(fp, ", %s.model=\"%s\"", name, SIM->get_param_string("model", port)->getptr());
   }
-  fprintf(fp, "\n");
   return 0;
 }
 
