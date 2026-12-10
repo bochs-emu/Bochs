@@ -285,6 +285,13 @@ void BX_CPP_AttrRegparmN(2) BX_CPU_C::check_tile(bxInstruction_c *i, unsigned ti
 
 void BX_CPU_C::check_tiles(bxInstruction_c *i, unsigned tile_dst, unsigned tile_src1, unsigned tile_src2)
 {
+  // TMUL instructions are supported only under palette 1
+  // ACE v1 Section 15.3: palette 2 tiles are not source operands to matrix multiplication
+  if (BX_CPU_THIS_PTR amx->get_palette_id() != 1) {
+    BX_ERROR(("%s: not supported under palette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
+    exception(BX_UD_EXCEPTION, 0);
+  }
+
   // #UD if srcdest == src1 OR src1 == src2 OR srcdest == src2
   if (tile_dst == tile_src1 || tile_dst == tile_src2 || tile_src1 == tile_src2) {
     BX_ERROR(("%s: must use different tiles", i->getIaOpcodeNameShort()));

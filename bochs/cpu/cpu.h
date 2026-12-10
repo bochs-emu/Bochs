@@ -4008,8 +4008,8 @@ public: // for now...
   BX_SMF void TCVTROWPS2BF16H_VphTrm(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 
   // ACE
-  BX_SMF void TILEMOVROW_TrmWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
-  BX_SMF void TILEMOVCOL_TrmWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TILEMOVROW_TnnnWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TILEMOVCOL_TnnnWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 
   // Block Scale Register (BSR) Operations
   BX_SMF void BSRINIT(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
