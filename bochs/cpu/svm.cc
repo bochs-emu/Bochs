@@ -960,6 +960,8 @@ void BX_CPU_C::Svm_Vmexit(int reason, Bit64u exitinfo1, Bit64u exitinfo2)
       BX_PANIC(("PANIC: VMEXIT %d not in SVM guest mode !", reason));
   }
 
+  BX_INSTR_SVM_VMEXIT(BX_CPU_ID, reason, exitinfo1, exitinfo2);
+
   if (reason != SVM_VMEXIT_INVALID) {
     if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_NRIP_SAVE))
       vmcb_write64(SVM_CONTROL64_NRIP, svm_vmexit_saves_nrip(reason) ? RIP : 0);

@@ -106,6 +106,12 @@ Possible operation types, passed through bx_instr_near_branch_taken and bx_instr
 This callback is called right before Bochs executes a VMEXIT.
 
 
+	void bx_instr_svm_vmexit(unsigned cpu, Bit64s reason, Bit64u exitinfo1, Bit64u exitinfo2);
+
+This callback is called right before Bochs executes an AMD SVM #VMEXIT
+(including SVM_VMEXIT_INVALID = -1 on failed VMRUN guest-state checks).
+
+
 	void bx_instr_opcode(unsigned cpu, const bxInstruction_c *i, const Bit8u *opcode, unsigned len, bool is32, bool is64);
 
 The  callback  is  called  each  time, when Bochs completes  to  decode  a new

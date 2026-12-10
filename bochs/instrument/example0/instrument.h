@@ -109,6 +109,7 @@ void bx_instr_lin_access(unsigned cpu, bx_address lin, bx_phy_address phy, unsig
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2)
 
 #else // BX_INSTRUMENTATION
 
@@ -171,5 +172,6 @@ void bx_instr_lin_access(unsigned cpu, bx_address lin, bx_phy_address phy, unsig
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2)
 
 #endif // BX_INSTRUMENTATION
