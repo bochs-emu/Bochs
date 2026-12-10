@@ -760,23 +760,25 @@ ata0-master: type=disk, mode=flat, path="30M.sample"
 # compatible with the Intel ICH9 AHCI controller. Each port can have one
 # hard disk or one CD-ROM attached. The disks support NCQ.
 #
-#   enabled=    enable the controller [0|1]
-#   portN=      type of attached device [none|disk|cdrom]
-#   portN.path= path of the image / cdrom iso file or physical cdrom device
-#   portN.mode= only valid for disks, the same modes as for the ata disks
-#   portN.journal= optional filename of the redolog for undoable, volatile and
-#               vvfat disks
-#   portN.status= only valid for cdroms [inserted|ejected]
-#   portN.model= string returned by the identify device command
+#   enabled=  enable the controller [0|1]
+#   port=N    number of the port to configure in this line
+#   type=     type of attached device on selected port [none|disk|cdrom]
+#   path=     path of the image / cdrom iso file or physical cdrom device
+#   mode=     only valid for disks, the same modes as for the ata disks
+#   journal=  optional filename of the redolog for undoable, volatile and
+#             vvfat disks
+#   status=   only valid for cdroms [inserted|ejected]
+#   model=    string returned by the identify device command
 #
 # The disk geometry is always reported as heads=16 and spt=63.
 # The Bochs BIOS cannot boot from AHCI devices, use SeaBIOS or OVMF for that.
 # The CD-ROM media can be changed at runtime from the config interface.
 #
-# Example:
-#   ahci: enabled=1, port0=disk, port0.path=sata.img, port0.mode=flat, port1=cdrom, port1.path=cd.iso, port1.status=inserted
+# Examples:
+#   ahci: enabled=1, port=0, type=disk, path=sata.img, mode=flat
+#   ahci: port=1, type=cdrom, path=sata.iso, status=inserted
 #=======================================================================
-#ahci: enabled=1, port0=disk, port0.path="sata.img", port0.mode=flat
+#ahci: enabled=1, port=0, type=disk, path="sata.img", mode=flat
 
 #=======================================================================
 # BOOT:
