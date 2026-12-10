@@ -36,6 +36,10 @@ class bx_nogui_gui_c : public bx_gui_c {
 public:
   bx_nogui_gui_c (void) {}
   DECLARE_GUI_VIRTUAL_METHODS()
+  virtual void get_capabilities(Bit16u *xres, Bit16u *yres, Bit16u *bpp);
+  virtual bx_svga_tileinfo_t *graphics_tile_info(bx_svga_tileinfo_t *info);
+  virtual Bit8u *graphics_tile_get(unsigned x, unsigned y, unsigned *w, unsigned *h);
+  virtual void graphics_tile_update_in_place(unsigned x, unsigned y, unsigned w, unsigned h);
 #if BX_SHOW_IPS
   void show_ips(Bit32u ips_count);
 #endif
@@ -85,6 +89,13 @@ void bx_nogui_gui_c::specific_init(int argc, char **argv, unsigned headerbar_y)
 
   if (SIM->get_param_bool(BXPN_PRIVATE_COLORMAP)->get()) {
     BX_INFO(("private_colormap option ignored."));
+  }
+
+  host_xres = max_xres;
+  host_yres = max_yres;
+  host_bpp = 32;
+  if (tile == NULL) {
+    tile = new Bit8u[x_tilesize * y_tilesize * 4];
   }
 
   // parse nogui specific options
@@ -229,6 +240,62 @@ void bx_nogui_gui_c::graphics_tile_update(Bit8u *tile, unsigned x0, unsigned y0)
   UNUSED(tile);
   UNUSED(x0);
   UNUSED(y0);
+}
+
+void bx_nogui_gui_c::get_capabilities(Bit16u *xres, Bit16u *yres, Bit16u *bpp)
+{
+  *xres = max_xres;
+  *yres = max_yres;
+  *bpp = 32;
+}
+
+bx_svga_tileinfo_t *bx_nogui_gui_c::graphics_tile_info(bx_svga_tileinfo_t *info)
+{
+  info->bpp = 32;
+  info->pitch = x_tilesize * 4;
+  info->red_shift = 24;
+  info->green_shift = 16;
+  info->blue_shift = 8;
+  info->red_mask = 0xff0000;
+  info->green_mask = 0x00ff00;
+  info->blue_mask = 0x0000ff;
+  info->is_indexed = 0;
+#ifdef BX_LITTLE_ENDIAN
+  info->is_little_endian = 1;
+#else
+  info->is_little_endian = 0;
+#endif
+  // In headless mode (snapshot_mode == false on bx_gui_c, snapshot_buffer == NULL),
+  // setting info->snapshot_mode lets SVGA/VBE adapters skip unnecessary per-tile
+  // pixel conversion while real snapshot_mode screendumps still work via
+  // graphics_tile_info_common().
+  info->snapshot_mode = true;
+  return info;
+}
+
+Bit8u *bx_nogui_gui_c::graphics_tile_get(unsigned x0, unsigned y0, unsigned *w, unsigned *h)
+{
+  if (x0 < guest_xres && x0 + x_tilesize > guest_xres) {
+    *w = guest_xres - x0;
+  } else {
+    *w = x_tilesize;
+  }
+
+  if (y0 < guest_yres && y0 + y_tilesize > guest_yres) {
+    *h = guest_yres - y0;
+  } else {
+    *h = y_tilesize;
+  }
+
+  return tile;
+}
+
+void bx_nogui_gui_c::graphics_tile_update_in_place(unsigned x0, unsigned y0, unsigned w, unsigned h)
+{
+  UNUSED(x0);
+  UNUSED(y0);
+  UNUSED(w);
+  UNUSED(h);
 }
 
 
