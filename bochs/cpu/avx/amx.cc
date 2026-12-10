@@ -126,11 +126,15 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::LDTILECFG(bxInstruction_c *i)
   if (!configure_tiles(i, tilecfg))
     exception(BX_GP_EXCEPTION, 0);
 
-  // successful LDTILECFG initializes TILEDATA and SCALEDATA
+  // successful LDTILECFG initializes TILEDATA, SCALEDATA is initialized
+  // only if enabled in XCR0 (XCR0[18:17] = 11b is guaranteed here)
   BX_CPU_THIS_PTR amx->init_tiledata();
-  BX_CPU_THIS_PTR amx->bsr_clear();
+  if (BX_CPU_THIS_PTR xcr0.get_SCALEDATA())
+    BX_CPU_THIS_PTR amx->bsr_clear();
 
-  BX_NEXT_INSTR(i);
+  handleAmxPaletteChange();
+
+  BX_NEXT_TRACE(i);
 }
 
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::STTILECFG(bxInstruction_c *i)
@@ -250,8 +254,16 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEZERO_Tnnn(bxInstruction_c *i)
 
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILERELEASE(bxInstruction_c *i)
 {
-  BX_CPU_THIS_PTR amx->clear_all();
-  BX_NEXT_INSTR(i);
+  // TILERELEASE initializes TILECFG and TILEDATA, SCALEDATA is initialized
+  // only if enabled in XCR0
+  BX_CPU_THIS_PTR amx->init_tilecfg();
+  BX_CPU_THIS_PTR amx->init_tiledata();
+  if (BX_CPU_THIS_PTR xcr0.get_SCALEDATA())
+    BX_CPU_THIS_PTR amx->bsr_clear();
+
+  handleAmxPaletteChange();
+
+  BX_NEXT_TRACE(i);
 }
 
 void BX_CPP_AttrRegparmN(2) BX_CPU_C::check_tile(bxInstruction_c *i, unsigned tile_num)

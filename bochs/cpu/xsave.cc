@@ -1367,11 +1367,14 @@ void BX_CPU_C::xrstor_tilecfg_state(bxInstruction_c *i, bx_address offset)
   // XRSTOR doesn't modify TILEDATA and SCALEDATA unless loading them from memory
   if (!configure_tiles(i, tilecfg))
     BX_CPU_THIS_PTR amx->init_tilecfg();
+
+  handleAmxPaletteChange();
 }
 
 void BX_CPU_C::xrstor_init_tilecfg_state(void)
 {
   BX_CPU_THIS_PTR amx->init_tilecfg();
+  handleAmxPaletteChange();
 }
 
 bool BX_CPU_C::xsave_tilecfg_state_xinuse(void)
