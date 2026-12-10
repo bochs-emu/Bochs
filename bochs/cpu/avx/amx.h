@@ -132,7 +132,7 @@ struct AMX {
     clear_tiles();
   }
 
-  void clear() {
+  void clear_all() {
     init_tilecfg();
     init_tiledata();
     bsr_clear();

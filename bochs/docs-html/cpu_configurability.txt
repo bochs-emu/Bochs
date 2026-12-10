@@ -1153,16 +1153,20 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 
 - CPU Feature: ace
 
- Enables CPUID[0x00000007].subleaf[1].EAX[11]: ACE architecture flag.
- Enables CPUID[0x00000024].subleaf[1]: ACE CPUID subleaf.
- Enables CPUID[0x0000001D] : palette 2
- Adds AMX SCALEDATA support
+ Enables CPUID[0x00000007].subleaf[1].ECX[11]: ACE architecture flag.
+ Enables CPUID[0x00000024].subleaf[1].ECX[3]: AVX10_V2_AUX flag (ECX[2] AVX10_V1_AUX is reported as well).
+ Enables CPUID[0x0000001D].subleaf[0].EAX = 2 : max palette is 2.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[7:0] : palette 2, ACE_VSN = 1.
+ Enables CPUID[0x0000000D].subleaf[20] : SCALEDATA XSAVE state component (128 bytes).
+ Adds AMX SCALEDATA (Block Scale Register) state.
  Enables XCR0[20] (SCALEDATA) state.
- Enabled ACE AVX512_AUX_V2 instructions (will #UD otherwise).
- Enables ACE AMX instructions (will #UD otherwise).
+ Enables ACE AVX10_V2_AUX (OCP format conversion) instructions (will #UD otherwise).
+ Enables ACE tile instructions (TILEMOVROW/TILEMOVCOL write forms, BSRINIT, BSRMOV*, TOP*)
+ (will #UD otherwise).
+ Enables LDTILECFG palette 2 (will #GP otherwise).
 
  Dependency: BX_SUPPORT_EVEX, BX_SUPPORT_AMX
-             avx512, avx10_2, amx
+             avx10_2, amx, amx_avx512
 
 - CPU Feature: apx
 

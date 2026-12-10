@@ -163,7 +163,7 @@ enum {
   BX_SEGREG = 0x10,
   BX_CREG = 0x11,
   BX_DREG = 0x12,
-  BX_BSR_REG = 0x13,        // ACE v1 Block Scale Register (BSRMOVF/BSRMOVL/BSRMOVH/BSRINIT)
+  BX_BSR_REG = 0x13,        // ACE v1 Block Scale Register (BSRMOVF/BSRMOVL/BSRMOVH)
   BX_SIB_MEMORY = 0x14,     // memory reference which must be encoded with SIB byte (AMX TILELOADD/TILESTORED)
   BX_DFV = 0x15             // APX
   // 0x16-0x1F: 10 more free slots

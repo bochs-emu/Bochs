@@ -250,7 +250,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEZERO_Tnnn(bxInstruction_c *i)
 
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILERELEASE(bxInstruction_c *i)
 {
-  BX_CPU_THIS_PTR amx->clear();
+  BX_CPU_THIS_PTR amx->clear_all();
   BX_NEXT_INSTR(i);
 }
 
