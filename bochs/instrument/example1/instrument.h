@@ -160,6 +160,7 @@ extern bxInstrumentation *icpu;
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2)
 
 #else // BX_INSTRUMENTATION
 
@@ -222,5 +223,6 @@ extern bxInstrumentation *icpu;
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2)
 
 #endif // BX_INSTRUMENTATION

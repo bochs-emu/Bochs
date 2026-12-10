@@ -23,6 +23,7 @@ Changes after Bochs 3.1 release:
   - Instrumentation (see description in instrumentation.txt)
     - BX_INSTR_LIN_ACCESS and BX_INSTR_PHY_ACCESS callbacks receive a pointer to the accessed data
     - new BX_INSTR_DEV_ACCESS callback reports device (DMA) reads and writes of guest memory
+    - new BX_INSTR_SVM_VMEXIT callback reports AMD SVM #VMEXIT events (reason, exitinfo1, exitinfo2)
 
 - Bochs debugger
   - Invalidate SMC pages after debugger memory writes

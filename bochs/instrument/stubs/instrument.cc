@@ -70,5 +70,6 @@ void bx_instr_cpuid(unsigned cpu) {}
 void bx_instr_wrmsr(unsigned cpu, unsigned addr, Bit64u value) {}
 
 void bx_instr_vmexit(unsigned cpu, Bit32u reason, Bit64u qualification) {}
+void bx_instr_svm_vmexit(unsigned cpu, Bit64s reason, Bit64u exitinfo1, Bit64u exitinfo2) {}
 
 #endif
