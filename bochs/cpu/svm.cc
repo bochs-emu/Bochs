@@ -1225,7 +1225,7 @@ void BX_CPU_C::SvmInterceptException(unsigned type, unsigned vector, Bit16u errc
   // EXITINTINFO for non-intercepted exception is recorded by interrupt() after combining with prior events
   if (! SVM_EXCEPTION_INTERCEPTED(vector)) return;
 
-  BX_ERROR(("SVM VMEXIT: event vector 0x%02x type %d error code=0x%04x", vector, type, errcode));
+  BX_DEBUG(("SVM VMEXIT: event vector 0x%02x type %d error code=0x%04x", vector, type, errcode));
 
   // VMEXIT is not considered to occur during event delivery if it results
   // in a double fault exception that causes VMEXIT directly
@@ -1273,7 +1273,7 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
 
   unsigned mask = ((1 << len) - 1) << (port & 7);
   if (combined_bitmap & mask) {
-    BX_ERROR(("SVM VMEXIT: I/O port 0x%04x", port));
+    BX_DEBUG(("SVM VMEXIT: I/O port 0x%04x", port));
 
     Bit32u qualification = 0;
 
