@@ -1023,12 +1023,12 @@ void bx_dbg_modebp_command()
 // toggles vmexit switch breakpoint
 void bx_dbg_vmexitbp_command()
 {
-#if BX_SUPPORT_VMX
+#if BX_SUPPORT_VMX || BX_SUPPORT_SVM
   BX_CPU(dbg_cpu)->vmexit_break = !BX_CPU(dbg_cpu)->vmexit_break;
   dbg_printf("vmexit switch break %s\n",
     BX_CPU(dbg_cpu)->vmexit_break ? "enabled" : "disabled");
 #else
-  dbg_printf("VMX is not compiled in, cannot set vmexit breakpoint !\n");
+  dbg_printf("VMX/SVM is not compiled in, cannot set vmexit breakpoint !\n");
 #endif
 }
 
