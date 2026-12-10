@@ -198,6 +198,9 @@ void bx_cpuid_t::init()
   set_max_leaf(0, 0);
   set_vendor(GenuineIntel);
   set_magic_string(NULL);
+#if BX_CPU_LEVEL >= 5
+  reset_msrs();
+#endif
 }
 
 // CPUID vendor string for every cpu_vendor_t value
@@ -2884,3 +2887,274 @@ void bx_cpuid_t::dump_features() const
     if (is_cpu_extension_supported(i))
       BX_INFO(("\t\t%s", get_cpu_feature_name(i)));
 }
+
+#if BX_CPU_LEVEL >= 5
+void bx_cpuid_t::reset_msrs()
+{
+  amd_syscfg = BX_CONST64(0x00140000); // MtrrFixDramEn | MtrrVarDramEn
+  amd_hwcr = 0;
+  amd_ignne = 0;
+  amd_osvw_id_len = 0;
+  amd_osvw_status = 0;
+  amd_ls_cfg = 0;
+  amd_tw_cfg = 0;
+  amd_de_cfg = 0;
+  amd_bu_cfg2 = 0;
+  memset(amd_legacy_pmc, 0, sizeof(amd_legacy_pmc));
+  memset(amd_core_pmc, 0, sizeof(amd_core_pmc));
+  memset(amd_llc_pmc, 0, sizeof(amd_llc_pmc));
+  memset(amd_nb_pmc, 0, sizeof(amd_nb_pmc));
+}
+
+static unsigned amd_display_family(const bx_cpuid_t *cpuid_obj)
+{
+  if (cpuid_obj->get_max_std_leaf() < 1)
+    return 0;
+  cpuid_function_t leaf;
+  cpuid_obj->get_cpuid_leaf(1, 0, &leaf);
+  unsigned fam = (leaf.eax >> 8) & 0xf;
+  if (fam == 0xf)
+    fam += (leaf.eax >> 20) & 0xff;
+  return fam;
+}
+
+static Bit32u amd_ext1_ecx(const bx_cpuid_t *cpuid_obj)
+{
+  if (cpuid_obj->get_max_ext_leaf() < 0x80000001)
+    return 0;
+  cpuid_function_t leaf;
+  cpuid_obj->get_cpuid_leaf(0x80000001, 0, &leaf);
+  return leaf.ecx;
+}
+
+static bool amd_has_rapl(const bx_cpuid_t *cpuid_obj)
+{
+  if (cpuid_obj->get_max_ext_leaf() < 0x80000007)
+    return false;
+  cpuid_function_t leaf;
+  cpuid_obj->get_cpuid_leaf(0x80000007, 0, &leaf);
+  return (leaf.ebx & (1U << 4)) != 0; // CPUID Fn8000_0007_EBX[4] RAPL
+}
+
+int bx_cpuid_t::rdmsr(Bit32u index, Bit64u *msr)
+{
+  if (! is_cpu_extension_supported(BX_ISA_AMD))
+    return -1;
+
+  // AMD RAPL energy MSRs (CPUID Fn8000_0007_EBX[4] == 1)
+  if (index >= 0xc0010299 && index <= 0xc001029b) {
+    if (! amd_has_rapl(this))
+      return -1;
+    if (index == 0xc0010299) {
+      // MSR_PWR_UNIT: TU=0xA (976 us), ESU=0x10 (15.26 uJ), PwrUnit=0x3 (0.125 W)
+      *msr = BX_CONST64(0x000a1003);
+    } else {
+      // MSR_CORE_ENERGY_STAT (0xc001029a) / MSR_PKG_ENERGY_STAT (0xc001029b):
+      // 32-bit monotonic energy accumulator derived from system TSC
+      *msr = (Bit64u)((Bit32u)(cpu->get_TSC() >> 16));
+    }
+    return 1;
+  }
+
+  // Legacy K7/K8 performance monitoring MSRs (PerfEvtSel0..3, PerfCtr0..3)
+  if (index >= 0xc0010000 && index <= 0xc0010007) {
+    *msr = amd_legacy_pmc[index - 0xc0010000];
+    return 1;
+  }
+
+  // Extended Core performance monitoring MSRs (PerfCtrExtCore: Fn8000_0001_ECX[23])
+  if (index >= 0xc0010200 && index <= 0xc001020b) {
+    if ((amd_ext1_ecx(this) & (1U << 23)) == 0)
+      return -1;
+    *msr = amd_core_pmc[index - 0xc0010200];
+    return 1;
+  }
+
+  // Extended L3/LLC performance monitoring MSRs (PerfCtrExtLLC: Fn8000_0001_ECX[28])
+  if (index >= 0xc0010230 && index <= 0xc001023f) {
+    if ((amd_ext1_ecx(this) & (1U << 28)) == 0)
+      return -1;
+    *msr = amd_llc_pmc[index - 0xc0010230];
+    return 1;
+  }
+
+  // Extended NB/DF performance monitoring MSRs (PerfCtrExtNB: Fn8000_0001_ECX[24])
+  if (index >= 0xc0010240 && index <= 0xc0010247) {
+    if ((amd_ext1_ecx(this) & (1U << 24)) == 0)
+      return -1;
+    *msr = amd_nb_pmc[index - 0xc0010240];
+    return 1;
+  }
+
+  switch (index) {
+    case 0xc0010010: // MSR_SYSCFG
+      if (! is_cpu_extension_supported(BX_ISA_MTRR))
+        return -1;
+      *msr = amd_syscfg;
+      return 1;
+
+    case 0xc0010015: // MSR_HWCR
+      *msr = amd_hwcr;
+      return 1;
+
+    case 0xc0010115: // BX_SVM_IGNNE_MSR
+      *msr = amd_ignne;
+      return 1;
+
+    case 0xc0010140: // MSR_OSVW_ID_LENGTH
+      if ((amd_ext1_ecx(this) & (1U << 9)) == 0)
+        return -1;
+      *msr = amd_osvw_id_len;
+      return 1;
+
+    case 0xc0010141: // MSR_OSVW_STATUS
+      if ((amd_ext1_ecx(this) & (1U << 9)) == 0)
+        return -1;
+      *msr = amd_osvw_status;
+      return 1;
+
+    case 0xc0011020: // MSR_LS_CFG (Family 10h+ / Zen)
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      *msr = amd_ls_cfg;
+      return 1;
+
+    case 0xc0011023: // MSR_TW_CFG (Family 10h+ / Zen)
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      *msr = amd_tw_cfg;
+      return 1;
+
+    case 0xc0011029: // MSR_DE_CFG (Family 10h+ / Zen, e.g. LFENCE serializing bit 1)
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      *msr = amd_de_cfg;
+      return 1;
+
+    case 0xc001102c: // MSR_BU_CFG2 / IC_CFG (Family 10h+ / Zen)
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      *msr = amd_bu_cfg2;
+      return 1;
+
+    default:
+      return -1;
+  }
+}
+
+int bx_cpuid_t::wrmsr(Bit32u index, Bit64u val)
+{
+  if (! is_cpu_extension_supported(BX_ISA_AMD))
+    return -1;
+
+  // AMD RAPL MSRs are read-only (#GP on write)
+  if (index >= 0xc0010299 && index <= 0xc001029b) {
+    if (! amd_has_rapl(this))
+      return -1;
+    BX_ERROR(("WRMSR 0x%x: AMD RAPL MSR is read-only", index));
+    return 0;
+  }
+
+  // Legacy K7/K8 PMCs
+  if (index >= 0xc0010000 && index <= 0xc0010007) {
+    unsigned idx = index - 0xc0010000;
+    amd_legacy_pmc[idx] = (idx >= 4) ? (val & BX_CONST64(0x0000ffffffffffff)) : val;
+    return 1;
+  }
+
+  // Extended Core PMCs
+  if (index >= 0xc0010200 && index <= 0xc001020b) {
+    if ((amd_ext1_ecx(this) & (1U << 23)) == 0)
+      return -1;
+    unsigned idx = index - 0xc0010200;
+    amd_core_pmc[idx] = (idx & 1) ? (val & BX_CONST64(0x0000ffffffffffff)) : val;
+    return 1;
+  }
+
+  // Extended L3/LLC PMCs
+  if (index >= 0xc0010230 && index <= 0xc001023f) {
+    if ((amd_ext1_ecx(this) & (1U << 28)) == 0)
+      return -1;
+    unsigned idx = index - 0xc0010230;
+    amd_llc_pmc[idx] = (idx & 1) ? (val & BX_CONST64(0x0000ffffffffffff)) : val;
+    return 1;
+  }
+
+  // Extended NB/DF PMCs
+  if (index >= 0xc0010240 && index <= 0xc0010247) {
+    if ((amd_ext1_ecx(this) & (1U << 24)) == 0)
+      return -1;
+    unsigned idx = index - 0xc0010240;
+    amd_nb_pmc[idx] = (idx & 1) ? (val & BX_CONST64(0x0000ffffffffffff)) : val;
+    return 1;
+  }
+
+  switch (index) {
+    case 0xc0010010: // MSR_SYSCFG
+      if (! is_cpu_extension_supported(BX_ISA_MTRR))
+        return -1;
+      if (val >> 24) {
+        BX_ERROR(("WRMSR MSR_SYSCFG: attempt to set reserved bits 0x" FMT_LL "x", val));
+        return 0;
+      }
+      amd_syscfg = val;
+      return 1;
+
+    case 0xc0010015: // MSR_HWCR
+      if (val >> 36) {
+        BX_ERROR(("WRMSR MSR_HWCR: attempt to set reserved bits 0x" FMT_LL "x", val));
+        return 0;
+      }
+      // SmmLock (bit 0) is sticky until hardware reset
+      amd_hwcr = val | (amd_hwcr & BX_CONST64(1));
+      return 1;
+
+    case 0xc0010115: // BX_SVM_IGNNE_MSR
+      if (val >> 2) {
+        BX_ERROR(("WRMSR IGNNE_MSR: attempt to set reserved bits 0x" FMT_LL "x", val));
+        return 0;
+      }
+      amd_ignne = val;
+      return 1;
+
+    case 0xc0010140: // MSR_OSVW_ID_LENGTH
+      if ((amd_ext1_ecx(this) & (1U << 9)) == 0)
+        return -1;
+      amd_osvw_id_len = val;
+      return 1;
+
+    case 0xc0010141: // MSR_OSVW_STATUS
+      if ((amd_ext1_ecx(this) & (1U << 9)) == 0)
+        return -1;
+      amd_osvw_status = val;
+      return 1;
+
+    case 0xc0011020: // MSR_LS_CFG
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      amd_ls_cfg = val;
+      return 1;
+
+    case 0xc0011023: // MSR_TW_CFG
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      amd_tw_cfg = val;
+      return 1;
+
+    case 0xc0011029: // MSR_DE_CFG
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      amd_de_cfg = val;
+      return 1;
+
+    case 0xc001102c: // MSR_BU_CFG2 / IC_CFG
+      if (amd_display_family(this) < 0x10)
+        return -1;
+      amd_bu_cfg2 = val;
+      return 1;
+
+    default:
+      return -1;
+  }
+}
+#endif

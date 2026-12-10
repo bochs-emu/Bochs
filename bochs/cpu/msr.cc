@@ -282,6 +282,16 @@ void BX_CPU_C::init_MSRs()
   BX_CPU_THIS_PTR msr_desc[BX_MSR_IA32_APERF] = new AperfMperfMSR(BX_CPU_THIS, "MSR_IA32_APERF");
 
 #if BX_CPU_LEVEL >= 6
+  // IA32_BIOS_SIGN_ID MSR: microcode update signature (reads 0, writes ignored/cleared)
+  static Bit64u ia32_bios_sign_id = 0;
+  BX_CPU_THIS_PTR msr_desc[BX_MSR_IA32_BIOS_SIGN_ID] = new VarMSR("MSR_IA32_BIOS_SIGN_ID", BX_ISA_P6, &ia32_bios_sign_id, 0, NULL, ~BX_CONST64(0));
+
+  // IA32_MCG_CAP / IA32_MCG_STATUS MSRs (CPUID.1:EDX.MCA is enabled with BX_ISA_P6):
+  // 0 error-reporting banks, MCG_CTL not present; MCG_STATUS accepts only writes of 0
+  BX_CPU_THIS_PTR msr_desc[BX_MSR_MCG_CAP] = new ConstMSR("MSR_IA32_MCG_CAP", BX_ISA_P6, 0);
+  static Bit64u ia32_mcg_status = 0;
+  BX_CPU_THIS_PTR msr_desc[BX_MSR_MCG_STATUS] = new VarMSR("MSR_IA32_MCG_STATUS", BX_ISA_P6, &ia32_mcg_status, ~BX_CONST64(0));
+
   // IA32_SYSENTER_CS MSR:
   //   [15:0]  - CS selector
   //  [31:16]  - not used, can be read and written
@@ -522,6 +532,9 @@ void BX_CPU_C::reset_MSRs(unsigned source)
 
   for (unsigned i=0;i < BX_EXTENDED_MSR_MAX_INDEX; i++)
     if (BX_CPU_THIS_PTR ext_msr_desc[i]) BX_CPU_THIS_PTR ext_msr_desc[i]->reset(source);
+
+  if (source == BX_RESET_HARDWARE && BX_CPU_THIS_PTR cpuid)
+    BX_CPU_THIS_PTR cpuid->reset_msrs();
 
 #if BX_SUPPORT_VMX
   // IA32_FEATURE_CONTROL MSR becomes read only once locked, unlock it on hardware reset

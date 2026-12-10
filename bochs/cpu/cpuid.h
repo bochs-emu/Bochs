@@ -142,8 +142,9 @@ public:
   void sanity_checks() const;
 
 #if BX_CPU_LEVEL >= 5
-  virtual int rdmsr(Bit32u index, Bit64u *msr) { return -1; }
-  virtual int wrmsr(Bit32u index, Bit64u  msr) { return -1; }
+  virtual int rdmsr(Bit32u index, Bit64u *msr);
+  virtual int wrmsr(Bit32u index, Bit64u  msr);
+  void reset_msrs();
 #endif
 
 #if BX_SUPPORT_VMX
@@ -182,6 +183,23 @@ protected:
 
   // AMD magic (hidden) CPUID leaf 0x8FFFFFFF string, NULL if the model has no magic leaf
   const char *magic_string;
+
+#if BX_CPU_LEVEL >= 5
+  // Per-CPU model-specific AMD 0xC001_xxxx MSR shadow state
+  Bit64u amd_syscfg;
+  Bit64u amd_hwcr;
+  Bit64u amd_ignne;
+  Bit64u amd_osvw_id_len;
+  Bit64u amd_osvw_status;
+  Bit64u amd_ls_cfg;
+  Bit64u amd_tw_cfg;
+  Bit64u amd_de_cfg;
+  Bit64u amd_bu_cfg2;
+  Bit64u amd_legacy_pmc[8];
+  Bit64u amd_core_pmc[12];
+  Bit64u amd_llc_pmc[16];
+  Bit64u amd_nb_pmc[8];
+#endif
 
   void set_max_leaf(Bit32u max_std_leaf, Bit32u max_ext_leaf);
   void set_vendor(cpu_vendor_t _vendor) { vendor = _vendor; }
