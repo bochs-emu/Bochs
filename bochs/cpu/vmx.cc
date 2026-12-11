@@ -4485,6 +4485,8 @@ void BX_CPU_C::register_vmx_state(bx_param_c *parent)
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, io_bitmap_addr2, vm->io_bitmap_addr[1]);
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, msr_bitmap_addr, vm->msr_bitmap_addr);
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, msr_data, vm->msr_data);
+  BXRS_HEX_PARAM_FIELD(vmexec_ctrls, ia32_spec_ctrl_shadow, vm->ia32_spec_ctrl_shadow);
+  BXRS_HEX_PARAM_FIELD(vmexec_ctrls, ia32_spec_ctrl_mask, vm->ia32_spec_ctrl_mask);
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, vm_cr0_mask, vm->vm_cr0_mask);
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, vm_cr0_read_shadow, vm->vm_cr0_read_shadow);
   BXRS_HEX_PARAM_FIELD(vmexec_ctrls, vm_cr4_mask, vm->vm_cr4_mask);
