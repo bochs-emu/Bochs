@@ -426,6 +426,9 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
   Bit8u hwcwm1 = 63;
   int i;
   bool overlay2d = false;
+  // format of the surface below the cursor (desktop or 3D overlay)
+  Bit8u cbpp;
+  bool ctiled;
 #ifdef BANSHEE_TILED_FB
   Bit32u offset;
   Bit16u x0, y0, x1, y1;
@@ -451,14 +454,19 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
     if ((v->banshee.io[io_vidProcCfg] & 0x81) == 0x81) {
       start = v->banshee.io[io_vidDesktopStartAddr];
       pitch = v->banshee.io[io_vidDesktopOverlayStride] & 0x7fff;
+      cbpp = v->banshee.disp_bpp;
+      ctiled = v->banshee.desktop_tiled;
       overlay2d = v->banshee.overlay.enabled;
     } else {
       start = v->fbi.rgboffs[0];
       pitch = (v->banshee.io[io_vidDesktopOverlayStride] >> 16) & 0x7fff;
+      // the 3D overlay is RGB565 with its own tiling bit
+      cbpp = 16;
+      ctiled = v->banshee.overlay_tiled;
     }
     start &= v->fbi.mask;
     Bit8u *disp_ptr = &v->fbi.ram[start];
-    if (v->banshee.desktop_tiled) {
+    if (ctiled) {
 #ifdef BANSHEE_TILED_FB
       pitch &= 0x7f;
       offset = start - v->fbi.lfb_base;
@@ -517,23 +525,23 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
         ccode = pval0 + (pval1 << 1) + (v->banshee.hwcursor.mode << 2);
         if ((ccode == 0) || (ccode == 5)) {
           colour = v->banshee.hwcursor.color[0];
-          if (v->banshee.disp_bpp == 16) {
+          if (cbpp == 16) {
             colour = v->fbi.pen[(Bit16u)colour];
           }
         } else if ((ccode == 2) || (ccode == 7)) {
           colour = v->banshee.hwcursor.color[1];
-          if (v->banshee.disp_bpp == 16) {
+          if (cbpp == 16) {
             colour = v->fbi.pen[(Bit16u)colour];
           }
         } else {
           if (v->banshee.half_mode) {
             if (v->banshee.double_width) {
-              voffset = (Bit64u)(y >> 1) * pitch + (x >> 1) * (v->banshee.disp_bpp >> 3);
+              voffset = (Bit64u)(y >> 1) * pitch + (x >> 1) * (cbpp >> 3);
             } else {
-              voffset = (Bit64u)(y >> 1) * pitch + x * (v->banshee.disp_bpp >> 3);
+              voffset = (Bit64u)(y >> 1) * pitch + x * (cbpp >> 3);
             }
           } else {
-            voffset = (Bit64u)y * pitch + x * (v->banshee.disp_bpp >> 3);
+            voffset = (Bit64u)y * pitch + x * (cbpp >> 3);
           }
           // pixels outside of the frame buffer are black
           if ((start + voffset) > (v->fbi.mask - 3)) {
@@ -541,7 +549,7 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
           } else {
             vid_ptr = disp_ptr + voffset;
           }
-          switch (v->banshee.disp_bpp) {
+          switch (cbpp) {
             case 8:
               if (info->is_indexed) {
                 colour = *vid_ptr;
@@ -551,7 +559,7 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
               break;
             case 16:
 #ifdef BANSHEE_TILED_FB
-              if (v->banshee.desktop_tiled) {
+              if (ctiled) {
                 if (v->banshee.half_mode) {
                   y1 = y0 + (y >> 1);
                   if (v->banshee.double_width) {
@@ -590,8 +598,8 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
                   (x <= v->banshee.overlay.x1) &&
                   (y >= v->banshee.overlay.y0) &&
                   (y <= v->banshee.overlay.y1) &&
-                  chromakey_check(colour, v->banshee.disp_bpp)) {
-                colour = get_overlay_pixel(x, y, v->banshee.disp_bpp);
+                  chromakey_check(colour, cbpp)) {
+                colour = get_overlay_pixel(x, y, cbpp);
               }
               break;
           }
@@ -1618,7 +1626,9 @@ void bx_banshee_c::mem_read(bx_phy_address addr, unsigned len, void *data)
   }
   if ((addr & ~0x1ffffff) == pci_bar[0].addr) {
     if (offset < 0x80000) {
-      value = read(offset, len);
+      // I/O registers (the VGA registers are only accessible as I/O ports,
+      // the I/O handler gets the port address with the base above 0xff)
+      value = read(offset & 0xff, len);
     } else if (offset < 0x100000) {
       value = agp_reg_read((offset >> 2) & 0x7f);
     } else if (offset < 0x200000) {
@@ -1710,7 +1720,7 @@ void bx_banshee_c::mem_write(bx_phy_address addr, unsigned len, void *data)
   value = (Bit32u)value64;
   if ((addr & ~0x1ffffff) == pci_bar[0].addr) {
     if (offset < 0x80000) {
-      write(offset, value, len);
+      write(offset & 0xff, value, len);
     } else if (offset < 0x100000) {
       agp_reg_write((offset >> 2) & 0x7f, value);
     } else if (offset < 0x200000) {
