@@ -37,8 +37,9 @@ public:
   bx_nogui_gui_c (void) {}
   DECLARE_GUI_VIRTUAL_METHODS()
 #if BX_SHOW_IPS
-  void show_ips(Bit32u ips_count);
+  virtual void show_ips(Bit32u ips_count);
 #endif
+  virtual void get_capabilities(Bit16u *xres, Bit16u *yres, Bit16u *bpp);
 };
 
 // declare one instance of the gui object and call macro to insert the
@@ -250,6 +251,9 @@ void bx_nogui_gui_c::dimension_update(unsigned x, unsigned y, unsigned fheight, 
   guest_xres = x;
   guest_yres = y;
   guest_bpp = bpp;
+  host_xres = x;
+  host_yres = y;
+  host_bpp = bpp;
   UNUSED(fwidth);
 }
 
@@ -358,5 +362,12 @@ void bx_nogui_gui_c::show_ips(Bit32u ips_count)
   }
 }
 #endif
+
+void bx_nogui_gui_c::get_capabilities(Bit16u *xres, Bit16u *yres, Bit16u *bpp)
+{
+  *xres = 2560;
+  *yres = 1600;
+  *bpp = 32;
+}
 
 #endif /* if BX_WITH_NOGUI */
