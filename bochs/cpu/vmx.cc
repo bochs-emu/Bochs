@@ -3403,33 +3403,23 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VMCALL(bxInstruction_c *i)
     exception(BX_GP_EXCEPTION, 0);
   }
 
-  if (BX_CPU_THIS_PTR in_smm /*||
-        (the logical processor does not support the dual-monitor treatment of SMIs and SMM) ||
-        (the valid bit in the IA32_SMM_MONITOR_CTL MSR is clear)*/)
-  {
-    VMfail(VMXERR_VMCALL_IN_VMX_ROOT_OPERATION);
-    BX_NEXT_TRACE(i);
-  }
+  // The dual-monitor treatment of SMIs and SMM is not supported (and the
+  // IA32_SMM_MONITOR_CTL MSR is not implemented), so VMCALL executed in VMX
+  // root operation always fails. VMfail() selects VMfailInvalid or VMfailValid
+  // depending on the presence of the current VMCS.
+  VMfail(VMXERR_VMCALL_IN_VMX_ROOT_OPERATION);
 /*
+  with the dual-monitor treatment of SMIs and SMM supported:
+
         if dual-monitor treatment of SMIs and BX_CPU_THIS_PTR in_smm
                 THEN perform an SMM VMexit (see Section 24.16.2
                      of the IntelR 64 and IA-32 Architectures Software Developer's Manual, Volume 3B);
-*/
-  if (BX_CPU_THIS_PTR vmcsptr == BX_INVALID_VMCSPTR) {
-    BX_ERROR(("VMFAIL: VMCALL with invalid VMCS ptr"));
-    VMfailInvalid();
-    BX_NEXT_TRACE(i);
-  }
 
-  Bit32u launch_state = VMread32(VMCS_LAUNCH_STATE_FIELD_ENCODING);
-  if (launch_state != VMCS_STATE_CLEAR) {
-    BX_ERROR(("VMFAIL: VMCALL with launched VMCS"));
-    VMfail(VMXERR_VMCALL_NON_CLEAR_VMCS);
-    BX_NEXT_TRACE(i);
-  }
+  if current-VMCS pointer is not valid
+      THEN VMfailInvalid;
+  if launch state of current VMCS is not clear
+      THEN VMfail(VMXERR_VMCALL_NON_CLEAR_VMCS);
 
-  BX_PANIC(("VMCALL: not implemented yet"));
-/*
   if VM-exit control fields are not valid (see Section 24.16.6.1 of the IntelR 64 and IA-32 Architectures Software Developer's Manual, Volume 3B)
       THEN VMfail(VMXERR_VMCALL_INVALID_VMEXIT_FIELD);
    else
