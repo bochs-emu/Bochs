@@ -1137,7 +1137,10 @@ bool BX_CPU_C::SetCR0(bxInstruction_c *i, bx_address val)
     if (SVM_INTERCEPT(SVM_INTERCEPT0_CR0_WRITE_NO_TS_MP)) {
       if ((oldCR0 & 0xfffffff5) != (val_32 & 0xfffffff5)) {
         // any other bit except TS or MP had changed
-        Svm_Vmexit(SVM_VMEXIT_CR0_SEL_WRITE);
+        if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_DECODE_ASSIST))
+          Svm_Vmexit(SVM_VMEXIT_CR0_SEL_WRITE, BX_SVM_CR_WRITE_MASK | i->src());
+        else
+          Svm_Vmexit(SVM_VMEXIT_CR0_SEL_WRITE);
       }
     }
   }
