@@ -2045,6 +2045,12 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
 {
   Bit8u old_cmd;
 
+  // a new command ends a started polygon: fill the rest with the state of
+  // the polygon command (before the new command is decoded)
+  old_cmd = BLT.cmd;
+  if ((reg == blt_command) && (old_cmd == 8) && BLT.pgn_init) {
+    blt_polygon_fill(1);
+  }
   if (reg < 0x20) {
     BLT.reg[reg] = value;
     BX_DEBUG(("2D write register 0x%03x (%s) value = 0x%08x", reg<<2,
@@ -2167,7 +2173,6 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       SIGN_EXTEND(Bit16s, BLT.dst_y, 13, BLT.reg[reg] >> 16);
       break;
     case blt_command:
-      old_cmd = BLT.cmd;
       BLT.cmd = (value & 0x0f);
       BLT.immed = (value >> 8) & 1;
       // X direction only applies to screen-to-screen blits
@@ -2190,9 +2195,6 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
         BX_ERROR(("Writing new command while another one is still pending"));
         delete [] BLT.lamem;
         BLT.lamem = NULL;
-      }
-      if (old_cmd == 8) {
-        blt_polygon_fill(1);
       }
       if (BLT.cmd == 8) {
         BLT.pgn_init = 0;
@@ -2412,6 +2414,9 @@ void bx_banshee_c::blt_execute()
         BLT.busy = 1;
         blt_screen_to_screen_stretch();
       }
+      if (!BLT.immed) {
+        BLT.lacnt = 1;
+      }
       break;
     case 3:
     case 4:
@@ -2612,12 +2617,13 @@ void bx_banshee_c::blt_complete()
   if (xinc) {
     BLT.dst_x += BLT.dst_w;
     BLT.reg[blt_dstXY] &= ~0xffff;
-    BLT.reg[blt_dstXY] |= BLT.dst_x;
+    // 13-bit coordinate fields (a negative X must not change Y)
+    BLT.reg[blt_dstXY] |= (BLT.dst_x & 0x1fff);
   }
   if (yinc) {
     BLT.dst_y += BLT.dst_h;
     BLT.reg[blt_dstXY] &= 0xffff;
-    BLT.reg[blt_dstXY] |= (BLT.dst_y << 16);
+    BLT.reg[blt_dstXY] |= ((BLT.dst_y & 0x1fff) << 16);
   }
   BLT.busy = 0;
 }
@@ -2835,7 +2841,8 @@ void bx_banshee_c::blt_rectangle_fill()
   h = BLT.dst_h;
   BX_DEBUG(("Rectangle fill: %d x %d  ROP0 %02X", w, h, BLT.rop[0]));
   if (!blt_apply_clipwindow(NULL, NULL, &dx, &dy, &w, &h)) {
-    BLT.busy = 0;
+    // nothing visible: complete the command (auto increment)
+    blt_complete();
     return;
   }
   if (dbase + (dy + h - 1) * dpitch + (dx + w) * dpxsize - 1 > v->fbi.mask) {
@@ -2892,7 +2899,8 @@ void bx_banshee_c::blt_pattern_fill_mono()
   h = BLT.dst_h;
   BX_DEBUG(("Pattern fill mono: %d x %d  ROP0 %02X", w, h, BLT.rop[0]));
   if (!blt_apply_clipwindow(NULL, NULL, &dx, &dy, &w, &h)) {
-    BLT.busy = 0;
+    // nothing visible: complete the command (auto increment)
+    blt_complete();
     return;
   }
   if (!blt_area_valid((Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize, w, h, dpitch, dpxsize)) {
@@ -2959,7 +2967,8 @@ void bx_banshee_c::blt_pattern_fill_color()
   h = BLT.dst_h;
   BX_DEBUG(("Pattern fill color: %d x %d  ROP0 %02X", w, h, BLT.rop[0]));
   if (!blt_apply_clipwindow(NULL, NULL, &dx, &dy, &w, &h)) {
-    BLT.busy = 0;
+    // nothing visible: complete the command (auto increment)
+    blt_complete();
     return;
   }
   if (!blt_area_valid((Bit64s)BLT.dst_base + dy * dpitch + dx * dpxsize, w, h, dpitch, dpxsize)) {
@@ -3032,7 +3041,8 @@ void bx_banshee_c::blt_screen_to_screen()
     BX_ERROR(("Pixel format conversion not supported yet"));
   }
   if (!blt_apply_clipwindow(&sx, &sy, &dx, &dy, &w, &h)) {
-    BLT.busy = 0;
+    // nothing visible: complete the command (auto increment)
+    blt_complete();
     return;
   }
   if ((BLT.src_fmt == 0) && (pxpack == 1)) {
@@ -3249,7 +3259,8 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     BX_ERROR(("Pixel format conversion not supported yet"));
   }
   if (!blt_apply_clipwindow(&sx, &sy, &dx, &dy, &w, &h)) {
-    BLT.busy = 0;
+    // nothing visible: complete the command (auto increment)
+    blt_complete();
     return;
   }
   src_ptr = &v->fbi.ram[BLT.src_base + sy * spitch + sx * dpxsize];
