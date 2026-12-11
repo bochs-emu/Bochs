@@ -1249,7 +1249,8 @@ enum {
   SVM_VMEXIT_IO_INSTR_LEN32   = (1 << 6),
   SVM_VMEXIT_IO_INSTR_ASIZE16 = (1 << 7),
   SVM_VMEXIT_IO_INSTR_ASIZE32 = (1 << 8),
-  SVM_VMEXIT_IO_INSTR_ASIZE64 = (1 << 9)
+  SVM_VMEXIT_IO_INSTR_ASIZE64 = (1 << 9),
+  SVM_VMEXIT_IO_SEG_SHIFT     = 10        // EXITINFO1[12:10]: effective segment of string I/O
 };
 
 void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
@@ -1300,6 +1301,8 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
       case BX_IA_REP_INSW_YwDX:
       case BX_IA_REP_INSD_YdDX:
         qualification = SVM_VMEXIT_IO_PORTIN | SVM_VMEXIT_IO_INSTR_STRING;
+        if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_DECODE_ASSIST))
+          qualification |= BX_SEG_REG_ES << SVM_VMEXIT_IO_SEG_SHIFT; // INS always uses ES
         if (i->repUsedL())
            qualification |= SVM_VMEXIT_IO_INSTR_REP;
         break;
@@ -1308,6 +1311,8 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
       case BX_IA_REP_OUTSW_DXXw:
       case BX_IA_REP_OUTSD_DXXd:
         qualification = SVM_VMEXIT_IO_INSTR_STRING; // PORTOUT
+        if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_DECODE_ASSIST))
+          qualification |= i->seg() << SVM_VMEXIT_IO_SEG_SHIFT;
         if (i->repUsedL())
            qualification |= SVM_VMEXIT_IO_INSTR_REP;
         break;
