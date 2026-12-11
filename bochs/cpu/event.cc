@@ -57,7 +57,7 @@ bool BX_CPU_C::handleWaitForEvent(void)
     // external interrupt masking is tracked by the event mask: EFLAGS.IF, or host EFLAGS.IF for SVM guest
     // with V_INTR_MASKING, or not masked at all for VMX guest with external-interrupt exiting
     // virtual-interrupt delivery wakes the logical processor from the same states as an external interrupt
-    // same for SVM AVIC virtual interrupt
+    // same for SVM AVIC virtual interrupt and VMX interrupt-window VM exit (masked by EFLAGS.IF)
     if (is_unmasked_event_pending(BX_EVENT_PENDING_INTR | BX_EVENT_PENDING_LAPIC_INTR | BX_EVENT_PENDING_VMX_VIRTUAL_INTR | BX_EVENT_SVM_AVIC_INTR) ||
         (is_pending(BX_EVENT_PENDING_INTR | BX_EVENT_PENDING_LAPIC_INTR | BX_EVENT_PENDING_VMX_VIRTUAL_INTR) &&
             BX_CPU_THIS_PTR activity_state == BX_ACTIVITY_STATE_MWAIT_IF) ||
@@ -69,6 +69,7 @@ bool BX_CPU_C::handleWaitForEvent(void)
             BX_EVENT_VMX_VEOI_UPDATE |
             BX_EVENT_VMX_VIRTUAL_APIC_WRITE |
             BX_EVENT_VMX_MONITOR_TRAP_FLAG |
+            BX_EVENT_VMX_INTERRUPT_WINDOW_EXITING |
             BX_EVENT_VMX_VIRTUAL_NMI))
     {
       // interrupt ends the HALT condition
