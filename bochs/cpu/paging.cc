@@ -2588,7 +2588,8 @@ bool BX_CPU_C::dbg_xlate_linear2phy(bx_address laddr, bx_phy_address *phy, bx_ad
   bx_phy_address paddress;
   bx_address offset_mask = 0xfff;
 
-  if (! BX_CPU_THIS_PTR cr0.get_PG()) {
+  // the nested (NPT) walk uses the host paging mode, regardless of guest CR0.PG
+  if (! nested_walk && ! BX_CPU_THIS_PTR cr0.get_PG()) {
     paddress = (bx_phy_address) laddr;
   }
   else {
