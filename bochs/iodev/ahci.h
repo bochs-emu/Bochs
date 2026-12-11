@@ -2,7 +2,12 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Experimental AHCI (Serial ATA) host bus adapter
+//  Experimental AHCI (Serial ATA) host bus adapter (ported from QEMU)
+//
+//  Copyright (c) 2010 qiaochong@loongson.cn
+//  Copyright (c) 2010 Roland Elek <elek.roland@gmail.com>
+//  Copyright (c) 2010 Sebastian Herbszt <herbszt@gmx.de>
+//  Copyright (c) 2010 Alexander Graf <agraf@suse.de>
 //
 //  Copyright (C) 2026  The Bochs Project
 //
