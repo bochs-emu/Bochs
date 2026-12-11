@@ -2354,8 +2354,14 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
   if (BX_VMX_EPT_ACCESS_DIRTY_ENABLED) {
     // write access and Dirty-bit is not set in the leaf entry
     unsigned dirty_update = (rw & 1) && !(entry[leaf] & 0x200);
-    if (vm->vmexec_ctrls2.PML_ENABLE())
-      vmx_page_modification_logging(guest_laddr, guest_paddr, dirty_update);
+    if (vm->vmexec_ctrls2.PML_ENABLE()) {
+      // the PML index is examined only if an EPT accessed or dirty flag has to be set
+      bool ad_update = dirty_update || !(entry[leaf] & 0x100);
+      for (unsigned level=BX_LEVEL_PML4; level > leaf && !ad_update; level--)
+        ad_update = !(entry[level] & 0x100);
+      if (ad_update)
+        vmx_page_modification_logging(guest_laddr, guest_paddr, dirty_update);
+    }
 
     update_ept_access_dirty(entry_addr, entry, MEMTYPE(eptptr_memtype), leaf, rw & 1);
   }
