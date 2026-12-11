@@ -551,7 +551,13 @@ void BX_CPU_C::deliver_SIPI(unsigned vector)
 
 void BX_CPU_C::deliver_INIT(void)
 {
-  if (! is_masked_event(BX_EVENT_INIT)) {
+  bool latch = ! is_masked_event(BX_EVENT_INIT);
+#if BX_SUPPORT_VMX
+  // INIT is blocked in VMX root operation but held pending: it causes
+  // VM exit after next VM entry or is serviced after VMXOFF
+  if (BX_CPU_THIS_PTR in_vmx && ! BX_CPU_THIS_PTR in_vmx_guest) latch = true;
+#endif
+  if (latch) {
     signal_event(BX_EVENT_INIT);
   }
 }
