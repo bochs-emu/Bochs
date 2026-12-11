@@ -5,7 +5,7 @@ Changes after Bochs 3.1 release:
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
   ! CPUDB: Added AMD Zen4 (Raphael) CPUID model (features AVX512/AVX512DQ/AVX512CD/AVX512BW/AVX512IFMA52/AVX512VBMI/AVX512VBMI2/AVX512VNNI/AVX512BITALG/AVX512VPOPCNTDQ/AVX512BF16)
-  ! Implemented AI Compute Extensions (ACE) emulation according AI Compute Extensions (ACE) Specification rev1.16.2 from x86 Ecosystem Advisory Group
+  ! Implemented AI Compute Extensions (ACE) emulation according AI Compute Extensions (ACE) Specification rev1.16.3.1 from x86 Ecosystem Advisory Group
   ! Implemented support for Intel MPX ISA extension
   ! Implemented support for APX (Advanced Performance Extensions) new instructions, still not enabled in any CPU model
   ! Implemented SVM Decode Assist, TSC Ratio, Virtual GIF and VMSAVE/VMLOAD virtualization and Supervisor Shadow Stack restrictions (SSSCheck) features
@@ -23,6 +23,7 @@ Changes after Bochs 3.1 release:
   - Instrumentation (see description in instrumentation.txt)
     - BX_INSTR_LIN_ACCESS and BX_INSTR_PHY_ACCESS callbacks receive a pointer to the accessed data
     - new BX_INSTR_DEV_ACCESS callback reports device (DMA) reads and writes of guest memory
+    - new BX_INSTR_SVM_VMEXIT callback reports AMD SVM #VMEXIT events (reason, exitinfo1, exitinfo2)
 
 - Bochs debugger
   - Invalidate SMC pages after debugger memory writes

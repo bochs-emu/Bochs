@@ -138,6 +138,8 @@ void BX_CPU_C::handleInterruptMaskChange(void)
       else {
         if ((SVM_V_INTR_PRIO > SVM_V_TPR) || SVM_V_IGNORE_TPR)
           unmask_event(BX_EVENT_SVM_VIRQ_PENDING);
+        else
+          mask_event(BX_EVENT_SVM_VIRQ_PENDING);
 
         // priority of AVIC virtual interrupt is checked when the backing page is evaluated
         unmask_event(BX_EVENT_SVM_AVIC_INTR);

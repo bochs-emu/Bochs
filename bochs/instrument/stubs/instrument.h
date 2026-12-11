@@ -71,6 +71,7 @@ void bx_instr_phy_access(unsigned cpu, bx_address phy, unsigned len, unsigned me
 void bx_instr_wrmsr(unsigned cpu, unsigned addr, Bit64u value);
 
 void bx_instr_vmexit(unsigned cpu, Bit32u reason, Bit64u qualification);
+void bx_instr_svm_vmexit(unsigned cpu, Bit64s reason, Bit64u exitinfo1, Bit64u exitinfo2);
 
 /* initialization/deinitialization of instrumentalization*/
 #define BX_INSTR_INIT_ENV() bx_instr_init_env()
@@ -138,6 +139,7 @@ void bx_instr_vmexit(unsigned cpu, Bit32u reason, Bit64u qualification);
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification) bx_instr_vmexit(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2) bx_instr_svm_vmexit(cpu_id, reason, exitinfo1, exitinfo2)
 
 #else
 
@@ -200,5 +202,6 @@ void bx_instr_vmexit(unsigned cpu, Bit32u reason, Bit64u qualification);
 
 /* vmexit callback */
 #define BX_INSTR_VMEXIT(cpu_id, reason, qualification)
+#define BX_INSTR_SVM_VMEXIT(cpu_id, reason, exitinfo1, exitinfo2)
 
 #endif

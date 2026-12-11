@@ -358,6 +358,21 @@ currently work with.
     <entry>Bochs can be configured to emulate x86-64 with many recent Intel and AMD extensions.</entry>
   </row>
   <row>
+    <entry>Local APIC</entry>
+    <entry>Yes</entry>
+    <entry>Each emulated processor has its own local APIC with timer, mapped
+    by default at 0xFEE00000 (can be moved through the IA32_APIC_BASE MSR).
+    Depending on the CPU model, Bochs emulates either the legacy APIC (4-bit
+    IDs, up to 14 threads) or the xAPIC (8-bit IDs, up to 254 threads).
+    </entry>
+  </row>
+  <row>
+    <entry>Floating Point</entry>
+    <entry>Yes</entry>
+    <entry>Uses software floating point engine based on <ulink url="http://www.jhauser.us/arithmetic/SoftFloat.html">SoftFloat floating point emulation library</ulink>.
+    </entry>
+  </row>
+  <row>
     <entry>Command Line Debugger</entry>
     <entry>Yes</entry>
     <entry>Powerful command line debugger (optional) that lets you stop
@@ -370,12 +385,6 @@ currently work with.
     <entry>Chourdakis Michael and Bruce Ewing contributed very powerful GUI
     frontend for Bochs internal debugger. GUI debugger frontend is supported for
     Win32 and GTK2/GTK3 hosts.
-    </entry>
-  </row>
-  <row>
-    <entry>Floating Point</entry>
-    <entry>Yes</entry>
-    <entry>Uses software floating point engine based on <ulink url="http://www.jhauser.us/arithmetic/SoftFloat.html">SoftFloat floating point emulation library</ulink>.
     </entry>
   </row>
   <row>
@@ -557,6 +566,13 @@ currently work with.
     <entry>PIC</entry>
     <entry>Yes</entry>
     <entry>Master and slave programmable interrupt controller.
+    </entry>
+  </row>
+  <row>
+    <entry>I/O APIC</entry>
+    <entry>Yes</entry>
+    <entry>Bochs emulates one 82093AA-compatible I/O APIC with 24 interrupt
+    pins, mapped by default at 0xFEC00000.
     </entry>
   </row>
   <row>

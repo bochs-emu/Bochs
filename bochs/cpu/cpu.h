@@ -4008,8 +4008,8 @@ public: // for now...
   BX_SMF void TCVTROWPS2BF16H_VphTrm(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 
   // ACE
-  BX_SMF void TILEMOVROW_TrmWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
-  BX_SMF void TILEMOVCOL_TrmWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TILEMOVROW_TnnnWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TILEMOVCOL_TnnnWdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 
   // Block Scale Register (BSR) Operations
   BX_SMF void BSRINIT(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
@@ -5883,6 +5883,9 @@ public: // for now...
   BX_SMF void handleSseModeChange(void);
   BX_SMF void handleAvxModeChange(void);
 #endif
+#if BX_SUPPORT_AMX
+  BX_SMF void handleAmxPaletteChange(void);
+#endif
 #if BX_SUPPORT_MPX
   BX_SMF void handleBndModeChange(void);
 #endif
@@ -6637,7 +6640,7 @@ BX_CPP_INLINE Bit32u BX_CPP_AttrRegparmN(1) BX_CPU_C::BxResolve32(bxInstruction_
 // bit 7  - BNDREGS_CLEAR (near branches might initialize BND0-3)
 // bit 8  - APX_OK
 // bit 9  - AMX_OK
-// bit 10 - SCALEDATA_OK
+// bit 10 - SCALEDATA_OK (AMX_OK && XCR0[20] && palette_id == 2)
 //
 
 enum {
@@ -6705,7 +6708,7 @@ BX_CPP_INLINE bool BX_CPU_C::get_scaledata_ok() { return (BX_CPU_THIS_PTR cpu_st
 
 //
 // updateFetchModeMask - has to be called everytime
-//   CS.L / CS.D_B / CR0.PE, CR0.TS or CR0.EM / CR4.OSFXSR / CR4.OSXSAVE / XCR0 changes
+//   CS.L / CS.D_B / CR0.PE, CR0.TS or CR0.EM / CR4.OSFXSR / CR4.OSXSAVE / XCR0 / AMX palette changes
 //
 BX_CPP_INLINE void BX_CPU_C::updateFetchModeMask(void)
 {

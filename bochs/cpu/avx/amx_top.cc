@@ -72,11 +72,6 @@ static float32 op2bf16_subtile(float32 srcdest, Bit32u op1, Bit32u op2, softfloa
  */
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP2BF16PS_TnnnWdqHdq(bxInstruction_c *i)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
   unsigned tile_dst = i->dst();
   check_tile(i, tile_dst);
 
@@ -107,11 +102,6 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP2BF16PS_TnnnWdqHdq(bxInstruction_c *i)
  */
 void BX_CPP_AttrRegparmN(3) BX_CPU_C::top4b_execute(bxInstruction_c *i, bool a_signed, bool b_signed)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
   unsigned tile_dst = i->dst();
   check_tile(i, tile_dst);
 
@@ -195,11 +185,6 @@ float32 convert_fixpoint128_scaled_to_fp32_ftz_rne(Bit128s x, int adjust)
  */
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBSSPS_TnnnWdqHdqIb(bxInstruction_c *i)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
   unsigned tile_dst = i->dst();
   check_tile(i, tile_dst);
 
@@ -323,11 +308,6 @@ static float32 op4mxf8_subtile(float32 srcdest, const Bit64s *src1_fixpoint, Bit
 
 void BX_CPP_AttrRegparmN(3) BX_CPU_C::top4mxf8ps_execute(bxInstruction_c *i, bool a_is_bf8, bool b_is_bf8)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
   unsigned tile_dst = i->dst();
   check_tile(i, tile_dst);
 

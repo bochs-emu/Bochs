@@ -1322,7 +1322,7 @@ void BX_CPU_C::reset(unsigned source)
   BX_CPU_THIS_PTR trace_reg = 0;
   BX_CPU_THIS_PTR trace_mem = 0;
   BX_CPU_THIS_PTR mode_break = 0;
-#if BX_SUPPORT_VMX
+#if BX_SUPPORT_VMX || BX_SUPPORT_SVM
   BX_CPU_THIS_PTR vmexit_break = 0;
 #endif
 #endif
@@ -1357,7 +1357,7 @@ void BX_CPU_C::reset(unsigned source)
 #if BX_SUPPORT_AMX
     // Reset AMX state (TILECFG, TILEDATA and SCALEDATA) - unchanged on #INIT
     if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_AMX))
-      BX_CPU_THIS_PTR amx->clear();
+      BX_CPU_THIS_PTR amx->clear_all();
 #endif
   }
 #endif

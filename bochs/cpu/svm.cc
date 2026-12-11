@@ -960,6 +960,8 @@ void BX_CPU_C::Svm_Vmexit(int reason, Bit64u exitinfo1, Bit64u exitinfo2)
       BX_PANIC(("PANIC: VMEXIT %d not in SVM guest mode !", reason));
   }
 
+  BX_INSTR_SVM_VMEXIT(BX_CPU_ID, reason, exitinfo1, exitinfo2);
+
   if (reason != SVM_VMEXIT_INVALID) {
     if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_NRIP_SAVE))
       vmcb_write64(SVM_CONTROL64_NRIP, svm_vmexit_saves_nrip(reason) ? RIP : 0);
@@ -1223,7 +1225,7 @@ void BX_CPU_C::SvmInterceptException(unsigned type, unsigned vector, Bit16u errc
   // EXITINTINFO for non-intercepted exception is recorded by interrupt() after combining with prior events
   if (! SVM_EXCEPTION_INTERCEPTED(vector)) return;
 
-  BX_ERROR(("SVM VMEXIT: event vector 0x%02x type %d error code=0x%04x", vector, type, errcode));
+  BX_DEBUG(("SVM VMEXIT: event vector 0x%02x type %d error code=0x%04x", vector, type, errcode));
 
   // VMEXIT is not considered to occur during event delivery if it results
   // in a double fault exception that causes VMEXIT directly
@@ -1247,7 +1249,8 @@ enum {
   SVM_VMEXIT_IO_INSTR_LEN32   = (1 << 6),
   SVM_VMEXIT_IO_INSTR_ASIZE16 = (1 << 7),
   SVM_VMEXIT_IO_INSTR_ASIZE32 = (1 << 8),
-  SVM_VMEXIT_IO_INSTR_ASIZE64 = (1 << 9)
+  SVM_VMEXIT_IO_INSTR_ASIZE64 = (1 << 9),
+  SVM_VMEXIT_IO_SEG_SHIFT     = 10        // EXITINFO1[12:10]: effective segment of string I/O
 };
 
 void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
@@ -1271,7 +1274,7 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
 
   unsigned mask = ((1 << len) - 1) << (port & 7);
   if (combined_bitmap & mask) {
-    BX_ERROR(("SVM VMEXIT: I/O port 0x%04x", port));
+    BX_DEBUG(("SVM VMEXIT: I/O port 0x%04x", port));
 
     Bit32u qualification = 0;
 
@@ -1298,6 +1301,8 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
       case BX_IA_REP_INSW_YwDX:
       case BX_IA_REP_INSD_YdDX:
         qualification = SVM_VMEXIT_IO_PORTIN | SVM_VMEXIT_IO_INSTR_STRING;
+        if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_DECODE_ASSIST))
+          qualification |= BX_SEG_REG_ES << SVM_VMEXIT_IO_SEG_SHIFT; // INS always uses ES
         if (i->repUsedL())
            qualification |= SVM_VMEXIT_IO_INSTR_REP;
         break;
@@ -1306,6 +1311,8 @@ void BX_CPU_C::SvmInterceptIO(bxInstruction_c *i, unsigned port, unsigned len)
       case BX_IA_REP_OUTSW_DXXw:
       case BX_IA_REP_OUTSD_DXXd:
         qualification = SVM_VMEXIT_IO_INSTR_STRING; // PORTOUT
+        if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_DECODE_ASSIST))
+          qualification |= i->seg() << SVM_VMEXIT_IO_SEG_SHIFT;
         if (i->repUsedL())
            qualification |= SVM_VMEXIT_IO_INSTR_REP;
         break;

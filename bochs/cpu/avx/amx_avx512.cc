@@ -33,6 +33,13 @@
 
 bool BX_CPP_AttrRegparmN(3) BX_CPU_C::tilemov_read_row(bxInstruction_c *i, bool immediate_form, BxPackedAvxRegister *dst)
 {
+  // #UD if palette_id == 2 and XCR0[20,18:17] != 111b
+  // (XCR0[18:17] already checked by the decoder, XCR0[20] might have been cleared by XSETBV after palette 2 was configured)
+  if (BX_CPU_THIS_PTR amx->get_palette_id() == 2 && ! BX_CPU_THIS_PTR xcr0.get_SCALEDATA()) {
+    BX_ERROR(("%s: palette 2 requires XCR0[SCALEDATA]", i->getIaOpcodeNameShort()));
+    exception(BX_UD_EXCEPTION, 0);
+  }
+
   unsigned tile_src = i->src1();
   check_tile(i, tile_src);
 
@@ -100,14 +107,9 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVROW_VdqTrm(bxInstruction_c *i)
   BX_NEXT_INSTR(i);
 }
 
-void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVROW_TrmWdq(bxInstruction_c *i)
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVROW_TnnnWdq(bxInstruction_c *i)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
-  bool result = tilemov_write_row(i, i->getIaOpcode() == BX_IA_EVEX_TILEMOVROW_TrmWdqIb, &BX_READ_AVX_REG(i->src1()));
+  bool result = tilemov_write_row(i, i->getIaOpcode() == BX_IA_EVEX_TILEMOVROW_TnnnWdqIb, &BX_READ_AVX_REG(i->src1()));
   if (result)
     BX_CPU_THIS_PTR amx->restart();
 
@@ -119,18 +121,13 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVROW_TrmWdq(bxInstruction_c *i)
 // range column values cannot occur (masked to 0xf, and rows are always <= 16),
 // so unlike tilemov_read_row/tilemov_write_row there is no fault-avoidance
 // early return needed here.
-void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVCOL_TrmWdq(bxInstruction_c *i)
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TILEMOVCOL_TnnnWdq(bxInstruction_c *i)
 {
-  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
-    BX_ERROR(("%s: not supported under pallette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
-    exception(BX_UD_EXCEPTION, 0);
-  }
-
   unsigned tile_dst = i->dst();
   check_tile(i, tile_dst);
 
   unsigned col;
-  if (i->getIaOpcode() == BX_IA_EVEX_TILEMOVCOL_TrmWdqIb)
+  if (i->getIaOpcode() == BX_IA_EVEX_TILEMOVCOL_TnnnWdqIb)
     col = i->Ib();
   else
     col = (unsigned) BX_READ_16BIT_REG(i->src2());

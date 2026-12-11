@@ -33,6 +33,10 @@ extern void flushICaches(void);
 #include "svm.h"
 #endif
 
+#if BX_SUPPORT_AMX
+#include "avx/amx.h"
+#endif
+
 #include "pc_system.h"
 #include "gui/gui.h"
 
@@ -563,10 +567,12 @@ void BX_CPU_C::handleAvxModeChange(void)
   else {
     set_amx_ok();
 
-    if ((~BX_CPU_THIS_PTR xcr0.get32() & BX_XCR0_SCALEDATA_MASK) != 0)
-      clear_scaledata_ok();
-    else
+    // SCALEDATA_OK also depends on configured palette (all instructions gated
+    // by SCALEDATA are palette 2 only)
+    if (BX_CPU_THIS_PTR xcr0.get_SCALEDATA() && BX_CPU_THIS_PTR amx->get_palette_id() == 2)
       set_scaledata_ok();
+    else
+      clear_scaledata_ok();
   }
 #endif
 
@@ -670,9 +676,30 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::BxNoSCALEDATA(bxInstruction_c *i)
   if (~BX_CPU_THIS_PTR xcr0.get32() & (BX_XCR0_XTILECFG_MASK | BX_XCR0_XTILEDATA_MASK | BX_XCR0_SCALEDATA_MASK))
     exception(BX_UD_EXCEPTION, 0);
 
+  // instructions gated by SCALEDATA are supported only under palette 2
+  if (BX_CPU_THIS_PTR amx->get_palette_id() != 2) {
+    BX_ERROR(("%s: not supported under palette %d", i->getIaOpcodeNameShort(), BX_CPU_THIS_PTR amx->get_palette_id()));
+    exception(BX_UD_EXCEPTION, 0);
+  }
+
   BX_ASSERT(0);
 
   BX_NEXT_TRACE(i); // keep compiler happy
+}
+
+// SCALEDATA_OK depends on configured palette, has to be called every time
+// the palette changes (LDTILECFG, TILERELEASE, XRSTOR/XRSTORS)
+// the caller must terminate current trace
+void BX_CPU_C::handleAmxPaletteChange(void)
+{
+  if (! get_amx_ok()) return; // SCALEDATA_OK is cleared together with AMX_OK
+
+  if (BX_CPU_THIS_PTR xcr0.get_SCALEDATA() && BX_CPU_THIS_PTR amx->get_palette_id() == 2)
+    set_scaledata_ok();
+  else
+    clear_scaledata_ok();
+
+  updateFetchModeMask();
 }
 #endif
 

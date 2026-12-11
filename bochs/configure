@@ -24033,7 +24033,11 @@ fi
 
     { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking if readline works with -lcurses" >&5
 printf %s "checking if readline works with -lcurses... " >&6; }
-    LIBS="$LIBS -lcurses"
+    if test "$enable_static_link" = yes; then
+      LIBS="$LIBS -lcurses -ltermcap"
+    else
+      LIBS="$LIBS -lcurses"
+	fi
     if test "$cross_compiling" = yes
 then :
   { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
