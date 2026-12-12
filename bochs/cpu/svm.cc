@@ -453,6 +453,9 @@ extern bool isValidMSR_PAT(Bit64u pat_msr);
 
 bool BX_CPU_C::SvmEnterLoadCheckControls(SVM_CONTROLS *ctrls)
 {
+  // cache EVENTINJ before any check can fail, #VMEXIT writes it back with V cleared
+  ctrls->eventinj = vmcb_read32(SVM_CONTROL32_EVENT_INJECTION);
+
   ctrls->cr_rd_ctrl = vmcb_read16(SVM_CONTROL16_INTERCEPT_CR_READ);
   ctrls->cr_wr_ctrl = vmcb_read16(SVM_CONTROL16_INTERCEPT_CR_WRITE);
 
@@ -1043,6 +1046,8 @@ void BX_CPU_C::Svm_Vmexit(int reason, Bit64u exitinfo1, Bit64u exitinfo2)
   //
   if (reason != SVM_VMEXIT_INVALID)
     SvmExitSaveGuestState();
+  else
+    clear_event(BX_EVENT_SVM_VIRQ_PENDING);
 
   //
   // Step 2:
@@ -1110,7 +1115,6 @@ bool BX_CPU_C::SvmInjectEvents(void)
 {
   SVM_CONTROLS *ctrls = &BX_CPU_THIS_PTR vmcb->ctrls;
 
-  ctrls->eventinj = vmcb_read32(SVM_CONTROL32_EVENT_INJECTION);
   if ((ctrls->eventinj & 0x80000000) == 0) return true;
 
   /* the VMENTRY injecting event to the guest */
@@ -1484,6 +1488,11 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VMRUN(bxInstruction_c *i)
   //
   SvmEnterSaveHostState(&BX_CPU_THIS_PTR vmcb->host_state);
 
+  // CR2 and DR6 are not part of the host save area, keep the host values
+  // to restore them if VMRUN fails consistency checks after loading guest state
+  bx_address host_cr2 = BX_CPU_THIS_PTR cr2;
+  Bit32u host_dr6 = BX_CPU_THIS_PTR dr6.get32();
+
   //
   // Step 2: Load control information from the VMCB
   //
@@ -1493,8 +1502,11 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VMRUN(bxInstruction_c *i)
   //
   // Step 3: Load guest state from the VMCB and enter SVM
   //
-  if (!SvmEnterLoadCheckGuestState())
+  if (!SvmEnterLoadCheckGuestState()) {
+    BX_CPU_THIS_PTR cr2 = host_cr2;
+    BX_CPU_THIS_PTR dr6.set32(host_dr6);
     Svm_Vmexit(SVM_VMEXIT_INVALID);
+  }
 
   BX_CPU_THIS_PTR in_svm_guest = true;
   handleInterruptMaskChange(); // re-evaluate the interrupt masks as a guest: V_IRQ with IF already set (APM 15.21.4)
@@ -1504,8 +1516,11 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VMRUN(bxInstruction_c *i)
   //
   // Step 4: Inject events to the guest
   //
-  if (!SvmInjectEvents())
+  if (!SvmInjectEvents()) {
+    BX_CPU_THIS_PTR cr2 = host_cr2;
+    BX_CPU_THIS_PTR dr6.set32(host_dr6);
     Svm_Vmexit(SVM_VMEXIT_INVALID);
+  }
 
   BX_NEXT_TRACE(i);
 }
