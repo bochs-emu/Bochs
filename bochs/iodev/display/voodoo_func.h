@@ -961,13 +961,20 @@ static void raster_fastfill(void *destbase, Bit32s y, const poly_extent *extent,
   if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u))
     scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
 
+  /* stay inside the frame buffer */
+  if (startx < 0)
+    startx = 0;
+
   /* fill this RGB row */
-  if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u))
+  if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u) && (destbase != NULL))
   {
     const Bit16u *ditherow = &extra->dither[(y & 3) * 4];
     Bit64u expanded = *(Bit64u *)ditherow;
     Bit16u *dest = (Bit16u *)destbase + scry * v->fbi.rowpixels;
+    Bit32s maxx = buffer_row_pixels(v, (Bit32u)((Bit8u *)destbase - v->fbi.ram), scry);
 
+    if (stopx > maxx)
+      stopx = maxx;
     for (x = startx; x < stopx && (x & 3) != 0; x++)
       dest[x] = ditherow[x & 3];
     for ( ; x < (stopx & ~3); x += 4)
@@ -983,7 +990,10 @@ static void raster_fastfill(void *destbase, Bit32s y, const poly_extent *extent,
     Bit16u color = v->reg[zaColor].u;
     Bit64u expanded = ((Bit64u)color << 48) | ((Bit64u)color << 32) | ((Bit64u)color << 16) | color;
     Bit16u *dest = (Bit16u *)(v->fbi.ram + v->fbi.auxoffs) + scry * v->fbi.rowpixels;
+    Bit32s maxx = buffer_row_pixels(v, v->fbi.auxoffs, scry);
 
+    if (stopx > maxx)
+      stopx = maxx;
     for (x = startx; x < stopx && (x & 3) != 0; x++)
       dest[x] = color;
     for ( ; x < (stopx & ~3); x += 4)
@@ -1328,6 +1338,9 @@ void recompute_video_memory(voodoo_state *v)
   if (fifo_last_page > v->fbi.mask / 0x1000)
     fifo_last_page = v->fbi.mask / 0x1000;
 
+  Bit32u *old_fifo_base = v->fbi.fifo.base;
+  Bit32s old_fifo_size = v->fbi.fifo.size;
+
   /* is it valid and enabled? */
   if ((fifo_start_page <= fifo_last_page) && v->fbi.fifo.enabled)
   {
@@ -1344,8 +1357,13 @@ void recompute_video_memory(voodoo_state *v)
     v->fbi.fifo.size = 0;
   }
 
-  /* reset the FIFO */
-  //fifo_reset(&v->fbi.fifo);
+  /* reset the FIFO if it was moved or resized (the read and write */
+  /* positions are not valid for the new location) */
+  if ((v->fbi.fifo.base != old_fifo_base) || (v->fbi.fifo.size != old_fifo_size)) {
+    BX_LOCK(fifo_mutex);
+    v->fbi.fifo.in = v->fbi.fifo.out = 0;
+    BX_UNLOCK(fifo_mutex);
+  }
   if (fifo_empty_locked(&v->pci.fifo)) v->pci.op_pending = 0;
 
   /* reset our front/back buffers if they are out of range */
@@ -1418,7 +1436,7 @@ void voodoo2_bitblt(void)
 {
   Bit8u cmd, rop = 0, *dst_ptr, *src_ptr;
   Bit16u c, cols, src_x, src_y, r, rows, size, x;
-  Bit32u src_base, doffset, soffset, dstride, sstride;
+  Bit32u src_base, doffset, soffset, dstride, sstride, dpos, spos;
   bool src_tiled, dst_tiled, x_dir, y_dir;
   int tmpval;
 
@@ -1473,10 +1491,13 @@ void voodoo2_bitblt(void)
       doffset = BLT.dst_base + BLT.dst_y * dstride + BLT.dst_x * 2;
       soffset = src_base + src_y * sstride + src_x * 2;
       for (r = 0; r <= rows; r++) {
-        dst_ptr = &v->fbi.ram[doffset & v->fbi.mask];
-        src_ptr = &v->fbi.ram[soffset & v->fbi.mask];
+        dpos = doffset;
+        spos = soffset;
         x = BLT.dst_x;
         for (c = 0; c < cols; c++) {
+          // the frame buffer address wraps for every pixel
+          dst_ptr = &v->fbi.ram[dpos & v->fbi.mask];
+          src_ptr = &v->fbi.ram[spos & v->fbi.mask];
           if (clip_check(x, BLT.dst_y)) {
             if (BLT.chroma_en & 1) {
               rop = chroma_check(src_ptr, BLT.src_col_min, BLT.src_col_max, 0);
@@ -1487,12 +1508,12 @@ void voodoo2_bitblt(void)
             voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
           }
           if (x_dir) {
-            dst_ptr -= 2;
-            src_ptr -= 2;
+            dpos -= 2;
+            spos -= 2;
             x--;
           } else {
-            dst_ptr += 2;
-            src_ptr += 2;
+            dpos += 2;
+            spos += 2;
             x++;
           }
         }
@@ -1522,9 +1543,11 @@ void voodoo2_bitblt(void)
       doffset = BLT.dst_base + BLT.dst_y * dstride + BLT.dst_x * 2;
       src_ptr = BLT.fgcolor;
       for (r = 0; r <= rows; r++) {
-        dst_ptr = &v->fbi.ram[doffset & v->fbi.mask];
+        dpos = doffset;
         x = BLT.dst_x;
         for (c = 0; c < cols; c++) {
+          // the frame buffer address wraps for every pixel
+          dst_ptr = &v->fbi.ram[dpos & v->fbi.mask];
           if (clip_check(x, BLT.dst_y)) {
             if (BLT.chroma_en & 2) {
               rop = chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
@@ -1532,10 +1555,10 @@ void voodoo2_bitblt(void)
             voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
           }
           if (x_dir) {
-            dst_ptr -= 2;
+            dpos -= 2;
             x--;
           } else {
-            dst_ptr += 2;
+            dpos += 2;
             x++;
           }
         }
@@ -1591,6 +1614,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
   Bit8u colfmt = BLT.src_fmt & 7, rgbfmt = BLT.src_fmt >> 3;
   Bit16u count = BLT.dst_x + BLT.dst_w - BLT.cur_x;
   Bit32u doffset = BLT.dst_base + BLT.dst_y * BLT.dst_pitch + BLT.cur_x * 2;
+  Bit32u dpos;
   dst_ptr = &v->fbi.ram[doffset & v->fbi.mask];
 
   if (BLT.src_swizzle & 1) {
@@ -1608,8 +1632,10 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
       r = (BLT.dst_h > 4) ? 4 : BLT.dst_h;
     }
     for (j = 0; j < r; j++) {
-      dst_ptr1 = dst_ptr;
+      dpos = doffset;
       for (i = 0; i < c; i++) {
+        // the frame buffer address wraps for every pixel
+        dst_ptr1 = &v->fbi.ram[dpos & v->fbi.mask];
         b = (i & 0x18) + (7 - (i & 7));
         set = (data & (1U << b)) > 0;
         if (set) {
@@ -1625,7 +1651,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
             voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr1, src_ptr, 2);
           }
         }
-        dst_ptr1 += 2;
+        dpos += 2;
       }
       if (colfmt == 0) {
         if (c < count) {
@@ -1641,7 +1667,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
         }
       } else {
         data >>= 8;
-        dst_ptr += BLT.dst_pitch;
+        doffset += BLT.dst_pitch;
       }
     }
     if (colfmt == 1) {
@@ -1667,6 +1693,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
     src_ptr = (Bit8u*)&data;
     c = (count > 2) ? 2 : count;
     for (i = 0; i < c; i++) {
+      dst_ptr = &v->fbi.ram[(doffset + i * 2) & v->fbi.mask];
       if (clip_check(BLT.cur_x, BLT.dst_y)) {
         if (BLT.chroma_en & 1) {
           rop = chroma_check(src_ptr, BLT.src_col_min, BLT.src_col_max, 0);
@@ -1676,7 +1703,6 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
         }
         voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
       }
-      dst_ptr += 2;
       src_ptr += 2;
       BLT.cur_x++;
       if (--count == 0) {
@@ -2818,6 +2844,12 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
         Bit64s iterw = sw[pix] << (30-16);
         Bit32s iterz = sw[pix] << 12;
         rgb_union color;
+        Bit32u bufoffs = scry * v->fbi.rowpixels + x;
+
+        /* stay inside the frame buffer */
+        if ((bufoffs >= destmax) ||
+            ((v->fbi.auxoffs != (Bit32u)~0) && (bufoffs >= depthmax)))
+          goto nextpixel;
 
         /* apply clipping */
         if (FBZMODE_ENABLE_CLIPPING(v->reg[fbzMode].u))
