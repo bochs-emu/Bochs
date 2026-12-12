@@ -1739,6 +1739,7 @@ void BX_CPU_C::register_svm_state(bx_param_c *parent)
 
   BXRS_HEX_PARAM_FIELD(svm, vmcbptr, BX_CPU_THIS_PTR vmcbptr);
   BXRS_PARAM_BOOL(svm, in_svm_guest, BX_CPU_THIS_PTR in_svm_guest);
+  BXRS_PARAM_BOOL(svm, in_smm_svm_guest, BX_CPU_THIS_PTR in_smm_svm_guest);
   BXRS_PARAM_BOOL(svm, gif, BX_CPU_THIS_PTR svm_gif);
   BXRS_HEX_PARAM_FIELD(svm, avic_trap_offset, BX_CPU_THIS_PTR avic_trap_offset);
 

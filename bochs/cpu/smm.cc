@@ -140,6 +140,14 @@ void BX_CPU_C::enter_system_management_mode(void)
   //   * set processor state to standard SMM values
 #endif
 
+#if BX_SUPPORT_SVM
+  // a non-intercepted SMI taken in SVM guest mode leaves guest mode: the SMM handler
+  // runs without guest intercepts and nested paging, RSM returns to guest mode
+  // (AMD APM Vol.2 15.22 SMM Support)
+  BX_CPU_THIS_PTR in_smm_svm_guest = BX_CPU_THIS_PTR in_svm_guest;
+  BX_CPU_THIS_PTR in_svm_guest = false;
+#endif
+
   BX_CPU_THIS_PTR in_smm = true;
 
   // save the state of blocking by NMI, if the logical processor was in VMX non-root operation
@@ -731,6 +739,12 @@ bool BX_CPU_C::resume_from_system_management_mode(BX_SMM_State *smm_state)
     smm_state->cr4.set_VMXE(1);
     // block and disable A20M;
   }
+#endif
+
+#if BX_SUPPORT_SVM
+  // return to SVM guest mode if the SMI was taken in guest mode
+  BX_CPU_THIS_PTR in_svm_guest = BX_CPU_THIS_PTR in_smm_svm_guest;
+  BX_CPU_THIS_PTR in_smm_svm_guest = false;
 #endif
 
 #if BX_CPU_LEVEL >= 5

@@ -1374,7 +1374,7 @@ void BX_CPU_C::reset(unsigned source)
 
 #if BX_SUPPORT_SVM
   set_VMCBPTR(0);
-  BX_CPU_THIS_PTR in_svm_guest = false;
+  BX_CPU_THIS_PTR in_svm_guest = BX_CPU_THIS_PTR in_smm_svm_guest = false;
   BX_CPU_THIS_PTR svm_gif = true;
 #endif
 

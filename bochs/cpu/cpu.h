@@ -1201,6 +1201,7 @@ public: // for now...
 
 #if BX_SUPPORT_SVM
   bool in_svm_guest;
+  bool in_smm_svm_guest; // save in_svm_guest flag when in SMM mode
   bool svm_gif; /* global interrupt enable flag, when zero all external interrupt disabled */
   bx_phy_address  vmcbptr;
   bx_hostpageaddr_t vmcbhostptr;
