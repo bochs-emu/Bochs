@@ -2783,8 +2783,8 @@ Bit8u bx_banshee_c::blt_colorkey_check(Bit8u *ptr, Bit8u pxsize, bool dst)
   return pass;
 }
 
-Bit32u bx_banshee_c::blt_yuv_conversion(Bit8u *ptr, Bit16u xc, Bit16u yc,
-                                        Bit16u pitch, Bit8u fmt, Bit8u pxsize)
+Bit32u bx_banshee_c::blt_yuv_conversion(Bit8u *ptr, int xc, int yc,
+                                        int pitch, Bit8u fmt, Bit8u pxsize)
 {
   Bit32u value = 0;
   Bit16s r, g, b;
@@ -2794,7 +2794,7 @@ Bit32u bx_banshee_c::blt_yuv_conversion(Bit8u *ptr, Bit16u xc, Bit16u yc,
 
   px = xc & 1;
   xc &= ~1;
-  src_ptr = ptr + (xc << 1) + (yc * pitch);
+  src_ptr = ptr + (xc * 2) + (yc * pitch);
   for (unsigned i = 0; i < 4; i++) {
     data[i] = *(src_ptr + i);
   }
@@ -3179,14 +3179,18 @@ void bx_banshee_c::blt_screen_to_screen()
       ncols = w;
       x = sx;
       do {
-        src_val = blt_yuv_conversion(src_ptr, x, y, spitch, BLT.src_fmt, dpxsize);
+        src_val = blt_yuv_conversion(src_ptr, x, y, abs(spitch), BLT.src_fmt, abs(dpxsize));
         src_ptr1 = (Bit8u*)&src_val;
         BLT.rop_fn[0](dst_ptr1 + bkw_adj, src_ptr1 + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
         dst_ptr1 += dpxsize;
         x++;
       } while (--ncols);
       dst_ptr += dpitch;
-      y++;
+      if (BLT.y_dir) {
+        y--;
+      } else {
+        y++;
+      }
     } while (--nrows);
 #ifdef BANSHEE_TILED_FB
   } else if (BLT.src_tiled || BLT.dst_tiled) {
