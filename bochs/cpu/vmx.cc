@@ -2113,11 +2113,12 @@ Bit32u BX_CPU_C::VMenterLoadCheckGuestState(Bit64u *qualification)
     }
   }
 
-  guest.tmpDR6 = (Bit32u) VMread_natural(VMCS_GUEST_PENDING_DBG_EXCEPTIONS);
-  if (guest.tmpDR6 & BX_CONST64(0xFFFFFFFFFFFFAFF0)) {
+  Bit64u pending_dbg_exceptions = VMread_natural(VMCS_GUEST_PENDING_DBG_EXCEPTIONS);
+  if (pending_dbg_exceptions & BX_CONST64(0xFFFFFFFFFFFFAFF0)) {
     BX_ERROR(("VMENTER FAIL: VMCS guest tmpDR6 reserved bits"));
     return VMX_VMEXIT_VMENTRY_FAILURE_GUEST_STATE;
   }
+  guest.tmpDR6 = (Bit32u) pending_dbg_exceptions;
 
   guest.activity_state = VMread32(VMCS_32BIT_GUEST_ACTIVITY_STATE);
   if (guest.activity_state > BX_VMX_LAST_ACTIVITY_STATE) {
@@ -2186,6 +2187,15 @@ Bit32u BX_CPU_C::VMenterLoadCheckGuestState(Bit64u *qualification)
   if ((guest.rflags & EFlagsIFMask) == 0) {
     if (guest.interruptibility_state & BX_VMX_INTERRUPTS_BLOCKED_BY_STI) {
       BX_ERROR(("VMENTER FAIL: VMCS guest interrupts can't be blocked by STI when EFLAGS.IF = 0"));
+      return VMX_VMEXIT_VMENTRY_FAILURE_GUEST_STATE;
+    }
+  }
+
+  if ((guest.interruptibility_state & 0x3) != 0 || guest.activity_state == BX_ACTIVITY_STATE_HLT) {
+    bool btf = (guest.ia32_debugctl_msr & 0x2) != 0;
+    bool bs = (guest.tmpDR6 & BX_DEBUG_SINGLE_STEP_BIT) != 0;
+    if (bs != ((guest.rflags & EFlagsTFMask) != 0 && !btf)) {
+      BX_ERROR(("VMENTER FAIL: VMCS guest pending debug exceptions BS bit inconsistent with RFLAGS.TF/IA32_DEBUGCTL.BTF"));
       return VMX_VMEXIT_VMENTRY_FAILURE_GUEST_STATE;
     }
   }
