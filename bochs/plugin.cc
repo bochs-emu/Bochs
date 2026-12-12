@@ -1085,6 +1085,9 @@ plugin_t bx_builtin_plugins[] = {
 #if BX_SUPPORT_PCIDEV
   BUILTIN_OPTPCI_PLUGIN_ENTRY(pcidev),
 #endif
+#if BX_SUPPORT_AHCI
+  BUILTIN_OPTPCI_PLUGIN_ENTRY(ahci),
+#endif
 #if BX_SUPPORT_PCIPNIC
   BUILTIN_OPTPCI_PLUGIN_ENTRY(pcipnic),
 #endif

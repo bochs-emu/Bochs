@@ -12,8 +12,8 @@
 # 'iodebug','parallel', 'serial', 'speaker' and 'unmapped'.
 #
 # These plugins are also supported, but they are usually loaded directly with
-# their bochsrc option: 'e1000', 'es1370', 'ne2k', 'pcidev', 'pcipnic', 'sb16',
-# 'usb_ehci', 'usb_ohci', 'usb_uhci', 'usb_xhci' and 'voodoo'.
+# their bochsrc option: 'ahci', 'e1000', 'es1370', 'ne2k', 'pcidev', 'pcipnic',
+# 'sb16', 'usb_ehci', 'usb_ohci', 'usb_uhci', 'usb_xhci' and 'voodoo'.
 #=======================================================================
 #plugin_ctrl: unmapped=0, e1000=1 # unload 'unmapped' and load 'e1000'
 
@@ -525,8 +525,8 @@ mouse: enabled=0
 #  are available. For combined PCI/ISA devices assigning to slot is mandatory
 #  if the PCI model should be emulated (cirrus, ne2k and pcivga). Setting up
 #  slot for PCI-only devices is also supported, but they are auto-assigned if
-#  not specified (e1000, es1370, pcidev, pcipnic, usb_ehci, usb_ohci, usb_xhci,
-#  voodoo). All device models except the network devices ne2k and e1000 can be
+#  not specified (ahci, e1000, es1370, pcidev, pcipnic, usb_ehci, usb_ohci,
+#  usb_xhci, voodoo). All device models except the network devices ne2k and e1000 can be
 #  used only once in the slot configuration. In case of the i440BX chipset, the
 #  slot #5 is the AGP slot. Currently only the 'voodoo' device can be assigned
 #  to AGP.
@@ -753,6 +753,32 @@ ata0-master: type=disk, mode=flat, path="30M.sample"
 #ata0-slave: type=cdrom, path=/dev/cdrom, status=inserted
 #ata0-slave: type=cdrom, path="drive", status=inserted
 #ata0-slave: type=cdrom, path=/dev/rcd0d, status=inserted
+
+#=======================================================================
+# AHCI:
+# Experimental AHCI (Serial ATA) host bus adapter with 6 ports (port0-port5),
+# compatible with the Intel ICH9 AHCI controller. Each port can have one
+# hard disk or one CD-ROM attached. The disks support NCQ.
+#
+#   enabled=  enable the controller [0|1]
+#   port=N    number of the port to configure in this line
+#   type=     type of attached device on selected port [none|disk|cdrom]
+#   path=     path of the image / cdrom iso file or physical cdrom device
+#   mode=     only valid for disks, the same modes as for the ata disks
+#   journal=  optional filename of the redolog for undoable, volatile and
+#             vvfat disks
+#   status=   only valid for cdroms [inserted|ejected]
+#   model=    string returned by the identify device command
+#
+# The disk geometry is always reported as heads=16 and spt=63.
+# The Bochs BIOS cannot boot from AHCI devices, use SeaBIOS or OVMF for that.
+# The CD-ROM media can be changed at runtime from the config interface.
+#
+# Examples:
+#   ahci: enabled=1, port=0, type=disk, path=sata.img, mode=flat
+#   ahci: port=1, type=cdrom, path=sata.iso, status=inserted
+#=======================================================================
+#ahci: enabled=1, port=0, type=disk, path="sata.img", mode=flat
 
 #=======================================================================
 # BOOT:

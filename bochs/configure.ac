@@ -1775,6 +1775,28 @@ fi
 AC_SUBST(USBHC_OBJS)
 AC_SUBST(USBHC_DLL_TARGETS)
 
+use_ahci=0
+AC_MSG_CHECKING(for AHCI SATA controller support)
+AC_ARG_ENABLE(ahci,
+  AS_HELP_STRING([--enable-ahci], [enable experimental AHCI SATA controller support (no)]),
+  [if test "$enableval" = yes; then
+    AC_MSG_RESULT(yes)
+    if test "$pci" != "1"; then
+      AC_MSG_ERROR([AHCI requires PCI support])
+    fi
+    AC_DEFINE(BX_SUPPORT_AHCI, 1)
+    PCI_OBJS="$PCI_OBJS ahci.o"
+    use_ahci=1
+   else
+    AC_MSG_RESULT(no)
+    AC_DEFINE(BX_SUPPORT_AHCI, 0)
+   fi],
+  [
+    AC_MSG_RESULT(no)
+    AC_DEFINE(BX_SUPPORT_AHCI, 0)
+    ]
+  )
+
 usb_debugger=0
 AC_MSG_CHECKING(enable Bochs USB debugger)
 AC_ARG_ENABLE(usb-debugger,
@@ -3230,6 +3252,9 @@ case $target in
       IODEV_DLL_LIST="applesmc biosdev cmos dma extfpuirq harddrv ioapic parallel pic speaker unmapped"
       if test "$pci" = "1"; then
         IODEV_DLL_LIST="$IODEV_DLL_LIST acpi pci pci2isa pci_ide hpet"
+      fi
+      if test "$use_ahci" = 1; then
+        IODEV_DLL_LIST="$IODEV_DLL_LIST ahci"
       fi
       if test "$bx_debugger" = 1; then
         IODEV_DLL_LIST="$IODEV_DLL_LIST iodebug"
