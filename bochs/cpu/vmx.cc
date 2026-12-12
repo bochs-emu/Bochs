@@ -1019,6 +1019,9 @@ VMX_error_code BX_CPU_C::VMenterLoadCheckVmControls(void)
      unsigned push_error = (vm->vmentry_interr_info >> 11) & 1;
      unsigned error_code = push_error ? vm->vmentry_excep_err_code : 0;
 
+     // error code can be delivered only with hardware exception
+     bool error_code_allowed = (event_type == BX_HARDWARE_EXCEPTION);
+
      unsigned push_error_reference = false;
      if (event_type == BX_HARDWARE_EXCEPTION && vector < BX_CPU_HANDLED_EXCEPTIONS)
         push_error_reference = exception_push_error(vector);
@@ -1118,9 +1121,17 @@ VMX_error_code BX_CPU_C::VMenterLoadCheckVmControls(void)
 #if BX_SUPPORT_VMX >= 2
      if (vm->vmexec_ctrls2.UNRESTRICTED_GUEST()) {
        unsigned protected_mode_guest = (Bit32u) VMread_natural(VMCS_GUEST_CR0) & BX_CR0_PE_MASK;
-       if (! protected_mode_guest) push_error_reference = false;
+       if (! protected_mode_guest) {
+         push_error_reference = false;
+         error_code_allowed = false;
+       }
      }
 #endif
+
+     if (push_error && ! error_code_allowed) {
+       BX_ERROR(("VMFAIL: VMENTRY injected event type %d vector %d cannot deliver error code", event_type, vector));
+       return VMXERR_VMENTRY_INVALID_VM_CONTROL_FIELD;
+     }
 
      if (! BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_CET)) {
        // CET added new #CP exception with error code but legacy software assumed that this vector have no error code.
