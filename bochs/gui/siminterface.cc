@@ -1232,7 +1232,7 @@ bool bx_real_sim_c::save_state(const char *checkpoint_path)
         fprintf(fp, "\n");
       }
     }
-    fclose(fp);
+    if (fclose(fp) != 0) return 0;
   } else {
     return 0;
   }
@@ -1243,8 +1243,8 @@ bool bx_real_sim_c::save_state(const char *checkpoint_path)
     fp = fopen(sr_file, "w");
     if (fp != NULL) {
       bool ret = save_sr_param(fp, sr_list->get(dev), checkpoint_path, 0);
-      fclose(fp);
-      if (!ret) return 0;
+      int ret2 = fclose(fp);
+      if (!ret || (ret2 != 0)) return 0;
     } else {
       return 0;
     }
