@@ -1177,7 +1177,11 @@ void BX_CPU_C::reset(unsigned source)
 
 #if BX_SUPPORT_SVM
   BX_CPU_THIS_PTR msr.svm_hsave_pa = 0;
-  BX_CPU_THIS_PTR msr.svm_vm_cr = 0;     // enable SVME if was disabled, clear LOCK bit
+  // VM_CR.LOCK is cleared only by RESET; VM_CR.SVMDIS is cleared by INIT only when LOCK is 0
+  if (source == BX_RESET_HARDWARE || !(BX_CPU_THIS_PTR msr.svm_vm_cr & BX_VM_CR_MSR_LOCK_MASK))
+    BX_CPU_THIS_PTR msr.svm_vm_cr = 0;
+  else
+    BX_CPU_THIS_PTR msr.svm_vm_cr &= (BX_VM_CR_MSR_LOCK_MASK | BX_VM_CR_MSR_SVMDIS_MASK);
   BX_CPU_THIS_PTR msr.svm_tsc_ratio = BX_SVM_TSC_RATIO_DEFAULT; // 1.0
 #endif
 
