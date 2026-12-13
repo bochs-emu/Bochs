@@ -680,7 +680,8 @@ bool bx_voodoo_base_c::update(void)
   }
   start &= v->fbi.mask;
   Bit8u *disp_ptr = &v->fbi.ram[start];
-  if ((start + pitch * (riHeight - 1) + riWidth) > (v->fbi.mask + 1)) {
+  // 16 bits per pixel, the last row ends riWidth pixels after its start
+  if ((start + (Bit64u)pitch * (riHeight - 1) + riWidth * 2) > (v->fbi.mask + 1)) {
     BX_ERROR(("skip address wrap during update() (start = 0x%08x)", start));
     BX_UNLOCK(render_mutex);
     return retval;

@@ -2847,7 +2847,7 @@ do                                                                              
                                                                                  \
   /* now the LOD is in range; if we don't own this LOD, take the next one */     \
   ilod = lod >> 8;                                                               \
-  if (!(((TT)->lodmask >> ilod) & 1))                                            \
+  if (!(((TT)->lodmask >> ilod) & 1) && (ilod < 8))                              \
     ilod++;                                                                      \
                                                                                  \
   /* fetch the texture base */                                                   \

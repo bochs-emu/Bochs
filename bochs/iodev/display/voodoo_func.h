@@ -376,6 +376,11 @@ void recompute_texture_params(tmu_state *t)
   /* extract LOD parameters */
   t->lodmin = TEXLOD_LODMIN(t->reg[tLOD].u) << 6;
   t->lodmax = TEXLOD_LODMAX(t->reg[tLOD].u) << 6;
+  /* the smallest LOD is 8 (1x1), the 6-bit fields allow up to 15.75 */
+  if (t->lodmin > (8 << 8))
+    t->lodmin = 8 << 8;
+  if (t->lodmax > (8 << 8))
+    t->lodmax = 8 << 8;
   t->lodbias = (Bit8s)(TEXLOD_LODBIAS(t->reg[tLOD].u) << 2) << 4;
 
   /* determine which LODs are present */
@@ -1328,11 +1333,11 @@ void recompute_video_memory(voodoo_state *v)
   /* clamp the RGB buffers to video memory */
   for (buf = 0; buf < 3; buf++)
     if (v->fbi.rgboffs[buf] != (Bit32u)~0 && v->fbi.rgboffs[buf] > v->fbi.mask)
-      v->fbi.rgboffs[buf] = v->fbi.mask;
+      v->fbi.rgboffs[buf] = v->fbi.mask & ~0xfff;
 
   /* clamp the aux buffer to video memory */
   if (v->fbi.auxoffs != (Bit32u)~0 && v->fbi.auxoffs > v->fbi.mask)
-    v->fbi.auxoffs = v->fbi.mask;
+    v->fbi.auxoffs = v->fbi.mask & ~0xfff;
 
   /* compute the memory FIFO location and size */
   if (fifo_last_page > v->fbi.mask / 0x1000)
@@ -3966,8 +3971,10 @@ void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memory, int 
   t->texel[3] = v->tmushare.int8;
   t->texel[4] = v->tmushare.ai44;
   t->texel[5] = t->palette;
-  t->texel[6] = (v->type >= VOODOO_2) ? t->palettea : NULL;
-  t->texel[7] = NULL;
+  /* reserved formats use a table of the same size (undefined picture */
+  /* instead of a NULL pointer access) */
+  t->texel[6] = (v->type >= VOODOO_2) ? t->palettea : t->palette;
+  t->texel[7] = v->tmushare.rgb332;
   t->texel[8] = v->tmushare.rgb332;
   t->texel[9] = t->ncc[0].texel;
   t->texel[10] = v->tmushare.rgb565;
@@ -3975,7 +3982,7 @@ void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memory, int 
   t->texel[12] = v->tmushare.argb4444;
   t->texel[13] = v->tmushare.int8;
   t->texel[14] = t->palette;
-  t->texel[15] = NULL;
+  t->texel[15] = v->tmushare.rgb565;
   t->lookup = t->texel[0];
 
   /* attach the palette to NCC table 0 */
@@ -4212,9 +4219,11 @@ void voodoo_init(Bit8u _type)
   }
   if (v->type < VOODOO_BANSHEE) {
     v->fbi.ram = (Bit8u*)malloc(4<<20);
+    memset(v->fbi.ram, 0, 4<<20);
     v->fbi.mask = (4<<20)-1;
   } else {
     v->fbi.ram = (Bit8u*)malloc(16<<20);
+    memset(v->fbi.ram, 0, 16<<20);
     v->fbi.mask = (16<<20)-1;
   }
   v->fbi.frontbuf = 0;
@@ -4237,6 +4246,8 @@ void voodoo_init(Bit8u _type)
   if (v->type < VOODOO_BANSHEE) {
     v->tmu[0].ram = (Bit8u*)malloc(4<<20);
     v->tmu[1].ram = (Bit8u*)malloc(4<<20);
+    memset(v->tmu[0].ram, 0, 4<<20);
+    memset(v->tmu[1].ram, 0, 4<<20);
     v->tmu[0].mask = (4<<20)-1;
     v->tmu[1].mask = (4<<20)-1;
   } else {
