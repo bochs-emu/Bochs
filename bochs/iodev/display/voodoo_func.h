@@ -1508,7 +1508,7 @@ void voodoo2_bitblt(void)
               rop = chroma_check(src_ptr, BLT.src_col_min, BLT.src_col_max, 0);
             }
             if (BLT.chroma_en & 2) {
-              rop |= chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
+              rop = (rop & 2) | chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
             }
             voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
           }
@@ -1704,7 +1704,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
           rop = chroma_check(src_ptr, BLT.src_col_min, BLT.src_col_max, 0);
         }
         if (BLT.chroma_en & 2) {
-          rop |= chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
+          rop = (rop & 2) | chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
         }
         voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
       }
@@ -1752,7 +1752,7 @@ void voodoo2_bitblt_cpu_to_screen(Bit32u data)
         rop = chroma_check(src_ptr, BLT.src_col_min, BLT.src_col_max, 0);
       }
       if (BLT.chroma_en & 2) {
-        rop |= chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
+        rop = (rop & 2) | chroma_check(dst_ptr, BLT.dst_col_min, BLT.dst_col_max, 1);
       }
       voodoo2_bitblt_mux(BLT.rop[rop], dst_ptr, src_ptr, 2);
     }
@@ -3425,6 +3425,37 @@ bool fifo_add_common(Bit32u type_offset, Bit32u data)
 #endif
 
 
+/* registers with side effects handled by register_w_common() itself */
+/* (also written by CMDFIFO packets, which call register_w() directly) */
+bool register_w_has_side_effects(Bit32u regnum)
+{
+  switch (regnum) {
+    case dacData:
+    case hSync:
+    case vSync:
+    case backPorch:
+    case videoDimensions:
+    case fbiInit0:
+    case fbiInit1:
+    case fbiInit2:
+    case fbiInit3:
+    case fbiInit4:
+    case fbiInit5:
+    case fbiInit6:
+    case fbiInit7:
+    case cmdFifoBaseAddr:
+    case cmdFifoRdPtr:
+    case cmdFifoAMin:
+    case cmdFifoAMax:
+    case cmdFifoDepth:
+    case cmdFifoHoles:
+    case intrCtrl:
+      return true;
+    default:
+      return false;
+  }
+}
+
 void register_w_common(Bit32u offset, Bit32u data)
 {
   Bit32u regnum  = (offset) & 0xff;
@@ -3798,6 +3829,18 @@ Bit32u register_r(Bit32u offset)
     case fbiInit2:
       if (INITEN_REMAP_INIT_TO_DAC(v->pci.init_enable))
         result = v->dac.read_result;
+      break;
+
+    /* statistics counters (24 bit): add the counts of the rendering units */
+    case fbiPixelsIn:
+    case fbiChromaFail:
+    case fbiZfuncFail:
+    case fbiAfuncFail:
+    case fbiPixelsOut:
+      BX_LOCK(render_mutex);
+      update_statistics(v, 1);
+      BX_UNLOCK(render_mutex);
+      result = v->reg[regnum].u & 0xffffff;
       break;
 
     case vRetrace:

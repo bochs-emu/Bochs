@@ -779,7 +779,13 @@ bool bx_voodoo_base_c::update(void)
 
 void bx_voodoo_base_c::reg_write(Bit32u reg, Bit32u value)
 {
-  register_w(reg, value, 1);
+  // CMDFIFO register packet: registers with side effects (video timing,
+  // DAC, fbiInit, CMDFIFO setup) take the same path as direct writes
+  if (register_w_has_side_effects(reg & 0xff)) {
+    register_w_common(reg, value);
+  } else {
+    register_w(reg, value, 1);
+  }
 }
 
 void bx_voodoo_base_c::vertical_timer_handler(void *this_ptr)
@@ -1214,8 +1220,8 @@ void bx_voodoo_1_2_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io
           value8 &= 0x0f;
           value8 |= 0x50;
         }
-        v->pci.init_enable &= ~(0xff << (i*8));
-        v->pci.init_enable |= (value8 << (i*8));
+        v->pci.init_enable &= ~(0xffU << (((address+i) - 0x40) * 8));
+        v->pci.init_enable |= ((Bit32u)value8 << (((address+i) - 0x40) * 8));
         break;
       case 0xc0:
         s.vdraw.clock_enabled = 1;
