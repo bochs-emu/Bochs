@@ -2080,12 +2080,21 @@ ssize_t redolog_t::write(const void* buf, size_t count)
 
     bitmap_offset  = (Bit64s)STANDARD_HEADER_SIZE + (dtoh32(header.specific.catalog) * sizeof(Bit32u));
     bitmap_offset += (Bit64s)512 * dtoh32(catalog[extent_index]) * (extent_blocks + bitmap_blocks);
-    bx_write_image(fd, (off_t)bitmap_offset, zerobuffer, zsize);
+    if (bx_write_image(fd, (off_t)bitmap_offset, zerobuffer, zsize) != (int)zsize) {
+      delete [] zerobuffer;
+      BX_PANIC(("redolog : failed to create bitmap for extent %d", extent_index));
+      return 0;
+    }
     // Write just one byte at the end of the extent
     block_offset   = bitmap_offset + ((Bit64s)512 * (bitmap_blocks + extent_blocks)) - 1;
-    bx_write_image(fd, (off_t)block_offset, zerobuffer, 1);
+    written = bx_write_image(fd, (off_t)block_offset, zerobuffer, 1);
 
     delete [] zerobuffer;
+
+    if (written != 1) {
+      BX_PANIC(("redolog : failed to create block for extent %d", extent_index));
+      return 0;
+    }
 
     // the cached bitmap now belongs to the new (empty) extent
     memset(bitmap, 0, dtoh32(header.specific.bitmap));
@@ -2120,7 +2129,10 @@ ssize_t redolog_t::write(const void* buf, size_t count)
     Bit32u bitmap_block_offset = (extent_offset / 8) & ~511;
     Bit32u bitmap_write_size = dtoh32(header.specific.bitmap) - bitmap_block_offset;
     if (bitmap_write_size > 512) bitmap_write_size = 512;
-    bx_write_image(fd, (off_t)bitmap_offset + bitmap_block_offset, bitmap + bitmap_block_offset, bitmap_write_size);
+    if (bx_write_image(fd, (off_t)bitmap_offset + bitmap_block_offset, bitmap + bitmap_block_offset, bitmap_write_size) != (int)bitmap_write_size) {
+      BX_PANIC(("redolog : failed to update bitmap for extent %d", extent_index));
+      return 0;
+    }
   }
 
   // Write catalog
@@ -2130,7 +2142,10 @@ ssize_t redolog_t::write(const void* buf, size_t count)
 
     BX_DEBUG(("redolog : writing catalog at offset %x", (Bit32u)catalog_offset));
 
-    bx_write_image(fd, (off_t)catalog_offset, &catalog[extent_index], sizeof(Bit32u));
+    if (bx_write_image(fd, (off_t)catalog_offset, &catalog[extent_index], sizeof(Bit32u)) != sizeof(Bit32u)) {
+      BX_PANIC(("redolog : failed to update catalog for extent %d", extent_index));
+      return 0;
+    }
   }
 
   if (written >= 0) lseek(512, SEEK_CUR);
