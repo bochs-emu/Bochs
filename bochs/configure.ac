@@ -1035,11 +1035,7 @@ if test "$want_readline" = yes; then
         rl_without_curses_ok=yes ],[ AC_MSG_RESULT(no) 
     ],[])
     AC_MSG_CHECKING(if readline works with -lcurses)
-    if test "$enable_static_link" = yes; then
-      LIBS="$LIBS -lcurses -ltermcap"
-    else
-      LIBS="$LIBS -lcurses"
-	fi
+    LIBS="$LIBS -lcurses"
     AC_RUN_IFELSE([AC_LANG_SOURCE([[
       #include <stdio.h>
       #include <readline/readline.h>
@@ -1052,12 +1048,20 @@ if test "$want_readline" = yes; then
     if test "$rl_without_curses_ok" = yes; then
       AC_MSG_RESULT(yes)
       AC_DEFINE(HAVE_LIBREADLINE, 1)
-      READLINE_LIB="-lreadline"
+      if test "$enable_static_link" = yes; then
+        READLINE_LIB="-lreadline -ltermcap"
+      else
+        READLINE_LIB="-lreadline"
+	  fi
       use_readline=1
     elif test "$rl_with_curses_ok" = yes; then
       AC_MSG_RESULT(yes)
       AC_DEFINE(HAVE_LIBREADLINE, 1)
-      READLINE_LIB="-lreadline -lcurses"
+      if test "$enable_static_link" = yes; then
+        READLINE_LIB="-lreadline -lcurses -ltermcap"
+      else
+        READLINE_LIB="-lreadline -lcurses"
+      fi
       use_readline=1
     else
       AC_MSG_RESULT(no)
@@ -2756,7 +2760,7 @@ if test "$with_sdl2" = yes; then
   GUI_CFLAGS="$GUI_CFLAGS $SDL2_CFLAGS"
   GUI_CXXFLAGS="$GUI_CXXFLAGS $SDL2_CFLAGS"
   if test "$enable_static_link" = yes; then
-    GUI_LINK_OPTS_SDL="`sdl2-config --static-libs`"
+    GUI_LINK_OPTS_SDL2="`sdl2-config --static-libs`"
   else
     GUI_LINK_OPTS_SDL2="`sdl2-config --libs`"
   fi
