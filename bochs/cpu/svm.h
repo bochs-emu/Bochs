@@ -376,6 +376,11 @@ struct SVM_HOST_STATE
 #endif
 
   Bit32u spec_ctrl; // host SPEC_CTRL value with SPEC_CTRL virtualization
+
+  // CR2 and DR6 are not part of the host save area, keep the host values
+  // to restore them if VMRUN fails consistency checks after loading guest state
+  bx_address cr2;
+  Bit32u dr6;
 };
 
 struct SVM_GUEST_STATE

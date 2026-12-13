@@ -226,6 +226,8 @@ void BX_CPU_C::SvmEnterSaveHostState(SVM_HOST_STATE *host)
 
   host->efer = BX_CPU_THIS_PTR efer;
   host->cr0 = BX_CPU_THIS_PTR cr0;
+  // not actual part of host save area, keep the host value to restore if VMRUN fails consistency checks after loading guest state
+  host->cr2 = BX_CPU_THIS_PTR cr2;
   host->cr3 = BX_CPU_THIS_PTR cr3;
   host->cr4 = BX_CPU_THIS_PTR cr4;
   // completion of the VMRUN instruction (by #VMEXIT) clears the host EFLAGS.RF
@@ -235,6 +237,9 @@ void BX_CPU_C::SvmEnterSaveHostState(SVM_HOST_STATE *host)
   host->rax = RAX;
 
   host->pat_msr = BX_CPU_THIS_PTR msr.pat;
+
+  // not actual part of host save area, keep the host value to restore if VMRUN fails consistency checks after loading guest state
+  host->dr6 = BX_CPU_THIS_PTR dr6.get32();
 
 #if BX_SUPPORT_CET
   if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_CET)) {
@@ -962,7 +967,13 @@ void BX_CPU_C::Svm_Vmexit(int reason, Bit64u exitinfo1, Bit64u exitinfo2)
 
   BX_INSTR_SVM_VMEXIT(BX_CPU_ID, reason, exitinfo1, exitinfo2);
 
-  if (reason != SVM_VMEXIT_INVALID) {
+  if (reason == SVM_VMEXIT_INVALID) {
+    // VMRUN consistency checks failed, restore potentially corrupted cr2 and dr6 values of the host
+    SVM_HOST_STATE *host = &BX_CPU_THIS_PTR vmcb->host_state;
+    BX_CPU_THIS_PTR cr2 = host->cr2;
+    BX_CPU_THIS_PTR dr6.set32(host->dr6);
+  }
+  else {
     if (BX_SUPPORT_SVM_EXTENSION(BX_CPUID_SVM_NRIP_SAVE))
       vmcb_write64(SVM_CONTROL64_NRIP, svm_vmexit_saves_nrip(reason) ? RIP : 0);
 
