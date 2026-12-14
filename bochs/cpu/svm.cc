@@ -303,6 +303,8 @@ void BX_CPU_C::SvmExitLoadHostState(SVM_HOST_STATE *host)
 
   CPL = 0;
 
+  clear_event(BX_EVENT_SVM_VIRQ_PENDING);
+
   BX_CPU_THIS_PTR inhibit_mask = 0;
 
   // host EFLAGS.TF causes #DB trap after the VMRUN completes on the host side (after #VMEXIT)
@@ -393,7 +395,6 @@ void BX_CPU_C::SvmExitSaveGuestState(void)
   if (ctrls->v_gif_enable)
     virq_control = (virq_control & ~0x2) | (ctrls->v_gif ? 0x2 : 0);
   vmcb_write8(SVM_CONTROL_VIRQ, virq_control);
-  clear_event(BX_EVENT_SVM_VIRQ_PENDING);
 }
 
 // AVIC controls, called from SvmEnterLoadCheckControls() when AVIC is enabled,
@@ -458,6 +459,8 @@ extern bool isValidMSR_PAT(Bit64u pat_msr);
 
 bool BX_CPU_C::SvmEnterLoadCheckControls(SVM_CONTROLS *ctrls)
 {
+  ctrls->eventinj = vmcb_read32(SVM_CONTROL32_EVENT_INJECTION);
+
   ctrls->cr_rd_ctrl = vmcb_read16(SVM_CONTROL16_INTERCEPT_CR_READ);
   ctrls->cr_wr_ctrl = vmcb_read16(SVM_CONTROL16_INTERCEPT_CR_WRITE);
 
@@ -1021,7 +1024,6 @@ void BX_CPU_C::Svm_Vmexit(int reason, Bit64u exitinfo1, Bit64u exitinfo2)
     BX_CPU_THIS_PTR bndregs_clear = false;
 #endif
 
-  mask_event(BX_EVENT_SVM_VIRQ_PENDING);
   clear_event(BX_EVENT_SVM_AVIC_TRAP | BX_EVENT_SVM_AVIC_INTR);
 
   BX_CPU_THIS_PTR in_svm_guest = false;
@@ -1121,7 +1123,6 @@ bool BX_CPU_C::SvmInjectEvents(void)
 {
   SVM_CONTROLS *ctrls = &BX_CPU_THIS_PTR vmcb->ctrls;
 
-  ctrls->eventinj = vmcb_read32(SVM_CONTROL32_EVENT_INJECTION);
   if ((ctrls->eventinj & 0x80000000) == 0) return true;
 
   /* the VMENTRY injecting event to the guest */
