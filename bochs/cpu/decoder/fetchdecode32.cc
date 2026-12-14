@@ -2211,7 +2211,7 @@ int BX_CPU_C::assignHandler(bxInstruction_c *i, Bit32u fetchModeMask)
     }
   }
   if (! (fetchModeMask & BX_FETCH_MODE_SCALEDATA_OK)) {
-    if (op_flags & BX_PREPARE_SCALEDATA) {
+    if ((op_flags & BX_PREPARE_SCALEDATA) == BX_PREPARE_SCALEDATA) {
        if (i->execute1 != &BX_CPU_C::BxError) i->execute1 = &BX_CPU_C::BxNoSCALEDATA;
        return(1);
     }
