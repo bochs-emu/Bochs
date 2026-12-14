@@ -2113,11 +2113,12 @@ Bit32u BX_CPU_C::VMenterLoadCheckGuestState(Bit64u *qualification)
     }
   }
 
-  guest.tmpDR6 = (Bit32u) VMread_natural(VMCS_GUEST_PENDING_DBG_EXCEPTIONS);
-  if (guest.tmpDR6 & BX_CONST64(0xFFFFFFFFFFFFAFF0)) {
+  Bit64u pending_dbg_exceptions = VMread_natural(VMCS_GUEST_PENDING_DBG_EXCEPTIONS);
+  if (pending_dbg_exceptions & BX_CONST64(0xFFFFFFFFFFFFAFF0)) {
     BX_ERROR(("VMENTER FAIL: VMCS guest tmpDR6 reserved bits"));
     return VMX_VMEXIT_VMENTRY_FAILURE_GUEST_STATE;
   }
+  guest.tmpDR6 = (Bit32u) pending_dbg_exceptions;
 
   guest.activity_state = VMread32(VMCS_32BIT_GUEST_ACTIVITY_STATE);
   if (guest.activity_state > BX_VMX_LAST_ACTIVITY_STATE) {
