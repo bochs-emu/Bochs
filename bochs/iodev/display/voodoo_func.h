@@ -3634,16 +3634,20 @@ void register_w_common(Bit32u offset, Bit32u data)
       break;
 
     case cmdFifoBaseAddr:
-      BX_LOCK(cmdfifo_mutex);
-      v->fbi.cmdfifo[0].base = (data & 0x3ff) << 12;
-      v->fbi.cmdfifo[0].end = (((data >> 16) & 0x3ff) + 1) << 12;
-      BX_UNLOCK(cmdfifo_mutex);
+      if (v->type == VOODOO_2 && (chips & 1)) {
+        BX_LOCK(cmdfifo_mutex);
+        v->fbi.cmdfifo[0].base = (data & 0x3ff) << 12;
+        v->fbi.cmdfifo[0].end = (((data >> 16) & 0x3ff) + 1) << 12;
+        BX_UNLOCK(cmdfifo_mutex);
+      }
       break;
 
     case cmdFifoRdPtr:
-      BX_LOCK(cmdfifo_mutex);
-      v->fbi.cmdfifo[0].rdptr = data;
-      BX_UNLOCK(cmdfifo_mutex);
+      if (v->type == VOODOO_2 && (chips & 1)) {
+        BX_LOCK(cmdfifo_mutex);
+        v->fbi.cmdfifo[0].rdptr = data;
+        BX_UNLOCK(cmdfifo_mutex);
+      }
       break;
 
     case cmdFifoAMin:
@@ -3844,11 +3848,15 @@ Bit32u register_r(Bit32u offset)
       break;
 
     case vRetrace:
-      result = Voodoo_get_retrace(0) & 0x1fff;
+      if (v->type <= VOODOO_2) {
+        result = Voodoo_get_retrace(0) & 0x1fff;
+      }
       break;
 
     case hvRetrace:
-      result = Voodoo_get_retrace(1);
+      if (v->type == VOODOO_2) {
+        result = Voodoo_get_retrace(1);
+      }
       break;
 
     case cmdFifoBaseAddr:
@@ -3860,15 +3868,21 @@ Bit32u register_r(Bit32u offset)
       break;
 
     case cmdFifoDepth:
-      result = v->fbi.cmdfifo[0].depth;
+      if (v->type == VOODOO_2) {
+        result = v->fbi.cmdfifo[0].depth;
+      }
       break;
 
     case cmdFifoAMin:
-      result = v->fbi.cmdfifo[0].amin;
+      if (v->type == VOODOO_2) {
+        result = v->fbi.cmdfifo[0].amin;
+      }
       break;
 
     case cmdFifoAMax:
-      result = v->fbi.cmdfifo[0].amax;
+      if (v->type == VOODOO_2) {
+        result = v->fbi.cmdfifo[0].amax;
+      }
       break;
   }
 
