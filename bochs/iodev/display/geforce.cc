@@ -294,6 +294,7 @@ void bx_geforce_c::svga_init_members()
   BX_GEFORCE_THIS timer_inittime2 = 0;
   BX_GEFORCE_THIS timer_alarm = 0;
   BX_GEFORCE_THIS graph_intr = 0;
+  BX_GEFORCE_THIS graph_nstatus = 0;
   BX_GEFORCE_THIS graph_nsource = 0;
   BX_GEFORCE_THIS graph_intr_en = 0;
   BX_GEFORCE_THIS graph_ctx_switch1 = 0;
@@ -476,6 +477,7 @@ void bx_geforce_c::register_state(void)
   new bx_shadow_num_c(list, "straps0_primary", &BX_GEFORCE_THIS straps0_primary, BASE_HEX);
   new bx_shadow_num_c(list, "straps0_primary_original", &BX_GEFORCE_THIS straps0_primary_original, BASE_HEX);
   new bx_shadow_num_c(list, "graph_intr", &BX_GEFORCE_THIS graph_intr, BASE_HEX);
+  new bx_shadow_num_c(list, "graph_nstatus", &BX_GEFORCE_THIS graph_nstatus, BASE_HEX);
   new bx_shadow_num_c(list, "graph_nsource", &BX_GEFORCE_THIS graph_nsource, BASE_HEX);
   new bx_shadow_num_c(list, "graph_intr_en", &BX_GEFORCE_THIS graph_intr_en, BASE_HEX);
   new bx_shadow_num_c(list, "graph_ctx_switch1", &BX_GEFORCE_THIS graph_ctx_switch1, BASE_HEX);
@@ -2654,6 +2656,15 @@ void bx_geforce_c::lin(gf_channel* ch)
   Bit32s y0 = ch->lin_y0;
   Bit32s x1 = ch->lin_x1;
   Bit32s y1 = ch->lin_y1;
+  if ((x0 < -0x8000) || (x0 > 0x7fff) || (y0 < -0x8000) || (y0 > 0x7fff) ||
+      (x1 < -0x8000) || (x1 > 0x7fff) || (y1 < -0x8000) || (y1 > 0x7fff)) {
+    BX_GEFORCE_THIS graph_intr |= 0x00100000; // ERROR
+    update_irq_level();
+    BX_GEFORCE_THIS graph_nstatus |= 0x04000000;
+    BX_GEFORCE_THIS graph_nsource |= 0x00000008; // RANGE_EXCEPTION
+    BX_GEFORCE_THIS graph_fifo = 0;
+    return;
+  }
   Bit32u srccolor = ch->lin_color;
   Bit32s clipx0 = ch->clip_x;
   Bit32s clipy0 = ch->clip_y;
@@ -9457,9 +9468,9 @@ int bx_geforce_c::execute_command(Bit32u chid, Bit32u subc, Bit32u method, Bit32
           dma_write32(ch->schs[subc].notifier, 0xC, 0);
         }
         if (ch->notify_type) {
-          BX_GEFORCE_THIS graph_intr |= 0x00000001;
+          BX_GEFORCE_THIS graph_intr |= 0x00000001; // NOTIFY
           update_irq_level();
-          BX_GEFORCE_THIS graph_nsource |= 0x00000001;
+          BX_GEFORCE_THIS graph_nsource |= 0x00000001; // NOTIFICATION
           BX_GEFORCE_THIS graph_notify = 0x00110000;
           Bit32u notifier = ch->schs[subc].notifier >> 4;
           if (BX_GEFORCE_THIS card_type < 0x40)
@@ -9785,6 +9796,8 @@ Bit32u bx_geforce_c::register_read32(Bit32u address)
     }
   } else if (address == 0x400100) {
     value = BX_GEFORCE_THIS graph_intr;
+  } else if (address == 0x400104) {
+    value = BX_GEFORCE_THIS graph_nstatus;
   } else if (address == 0x400108) {
     value = BX_GEFORCE_THIS graph_nsource;
   } else if ((address == 0x40013C && BX_GEFORCE_THIS card_type >= 0x40) ||
@@ -10036,6 +10049,8 @@ void bx_geforce_c::register_write32(Bit32u address, Bit32u value)
       update_fifo_wait();
       fifo_process();
     }
+  } else if (address == 0x400104) {
+    BX_GEFORCE_THIS graph_nstatus = value;
   } else if (address == 0x400108) {
     BX_GEFORCE_THIS graph_nsource = value;
   } else if ((address == 0x40013C && BX_GEFORCE_THIS card_type >= 0x40) ||
