@@ -1000,6 +1000,7 @@ private:
   Bit32u straps0_primary;
   Bit32u straps0_primary_original;
   Bit32u graph_intr;
+  Bit32u graph_nstatus;
   Bit32u graph_nsource;
   Bit32u graph_intr_en;
   Bit32u graph_ctx_switch1;
