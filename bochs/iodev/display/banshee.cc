@@ -754,7 +754,7 @@ bool bx_banshee_c::update(void)
   Bit16u index;
 #ifdef BANSHEE_TILED_FB
   Bit32u offset;
-  Bit16u x0, y0, x, y;
+  Bit16u x0 = 0, y0 = 0, x, y;
 #endif
   bx_svga_tileinfo_t info;
 

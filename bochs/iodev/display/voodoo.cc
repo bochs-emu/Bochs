@@ -642,6 +642,8 @@ bool bx_voodoo_base_c::update(void)
   Bit8u *vid_ptr, *vid_ptr2;
   Bit8u *tile_ptr, *tile_ptr2;
   Bit16u index;
+  Bit32u offset;
+  Bit16u x0 = 0, y0 = 0, x, y;
   bx_svga_tileinfo_t info;
 
   if (bx_gui->display_out_of_range())
@@ -657,9 +659,11 @@ bool bx_voodoo_base_c::update(void)
   if (s.model >= VOODOO_BANSHEE) {
     start = v->fbi.rgboffs[0];
     pitch = (v->banshee.io[io_vidDesktopOverlayStride] >> 16) & 0x7fff;
+#ifndef BANSHEE_TILED_FB
     if (v->banshee.overlay_tiled) {
       pitch *= 128;
     }
+#endif
   } else {
     start = v->fbi.rgboffs[v->fbi.frontbuf];
     pitch = v->fbi.rowpixels * 2;
@@ -677,6 +681,21 @@ bool bx_voodoo_base_c::update(void)
   } else {
     riHeight = iHeight;
     riWidth = iWidth;
+  }
+  if (v->banshee.overlay_tiled) {
+#ifdef BANSHEE_TILED_FB
+    pitch &= 0x7f;
+    offset = start - v->fbi.lfb_base;
+    x0 = offset & 0x7f;
+    y0 = (offset >> 7) & 0x1f;
+    offset >>= 12;
+    x0 += ((offset % pitch) << 7);
+    y0 += ((offset / pitch) << 5);
+#else
+    offset = start - v->fbi.lfb_base;
+    x0 = (offset % pitch) / 2;
+    y0 = offset / pitch;
+#endif
   }
   start &= v->fbi.mask;
   Bit8u *disp_ptr = &v->fbi.ram[start];
@@ -736,6 +755,25 @@ bool bx_voodoo_base_c::update(void)
               vid_ptr2  = vid_ptr;
               tile_ptr2 = tile_ptr;
               for (c=0; c<w; c++) {
+                if (v->banshee.overlay_tiled) {
+                  if (v->banshee.half_mode) {
+                    y = y0 + ((yc + r) >> 1);
+                    if (v->banshee.double_width) {
+                      x = x0 + xc + c;
+                    } else {
+                      x = x0 + ((xc + c) << 1);
+                    }
+                  } else {
+                    x = x0 + ((xc + c) << 1);
+                    y = y0 + yc + r;
+                  }
+#ifdef BANSHEE_TILED_FB
+                  offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
+#else
+                  offset = v->fbi.lfb_base + y * pitch + x;
+#endif
+                  vid_ptr2 = &v->fbi.ram[offset & v->fbi.mask];
+                }
                 index = *(vid_ptr2);
                 index |= *(vid_ptr2 + 1) << 8;
                 if (!v->banshee.double_width || (c & 1)) {
