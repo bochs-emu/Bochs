@@ -1731,8 +1731,8 @@ unsigned bx_cpuid_t::get_std_cpuid_avx10_leaf(Bit32u subfunction, cpuid_function
     //   [31:00]: reserved
     // EDX:
     //   [31:00]: reserved
-    if (is_cpu_extension_supported(BX_ISA_ACE) || is_cpu_extension_supported(BX_ISA_AVX512_BMM) ||
-        is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ))
+    if (is_cpu_extension_supported(BX_ISA_AVX10_V1_AUX) || is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX) ||
+        is_cpu_extension_supported(BX_ISA_AVX512_BMM) || is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ))
       leaf->eax = 1;
     else
       leaf->eax = 0;
@@ -1751,15 +1751,12 @@ unsigned bx_cpuid_t::get_std_cpuid_avx10_leaf(Bit32u subfunction, cpuid_function
     // [6-4] reserved
     //   [7] AVX10_VPMLDSABFLYDQ (butterfly) instruction
     // EDX:
-    if (is_cpu_extension_supported(BX_ISA_ACE)) {
-      leaf->eax = 0;
-      leaf->ebx = 0;
-      leaf->ecx = (avx10_lvl >= 2) ? (1<<2) : 0;
-      leaf->ecx |= (1<<3);
-      leaf->edx = 0;
-    }
     if (is_cpu_extension_supported(BX_ISA_AVX512_BMM))
       leaf->ecx |= (1<<1);
+    if (is_cpu_extension_supported(BX_ISA_AVX10_V1_AUX))
+      leaf->ecx |= (1<<2);
+    if (is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX))
+      leaf->ecx |= (1<<3);
     if (is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ))
       leaf->ecx |= (1<<7);
     break;
@@ -2741,6 +2738,17 @@ void bx_cpuid_t::sanity_checks() const
   // AVX10_VL512 or AVX10_2 -> AVX10_1 -> AVX2 -> AVX -> XSAVE -> SSE -> MMX
   if (is_cpu_extension_supported(BX_ISA_AVX10_2) && !is_cpu_extension_supported(BX_ISA_AVX10_1))
     BX_FATAL(("PANIC: AVX10_2 is reqired AVX10_1 to be enabled !"));
+  // AVX10_V1_AUX is a subset of AVX10.2 which can be enumerated on top of AVX10.1,
+  // all AVX10.2 implementations enumerate AVX10_V1_AUX as well
+  if (is_cpu_extension_supported(BX_ISA_AVX10_V1_AUX) && !is_cpu_extension_supported(BX_ISA_AVX10_1))
+    BX_FATAL(("PANIC: AVX10_V1_AUX is reqired AVX10_1 to be enabled !"));
+  if (is_cpu_extension_supported(BX_ISA_AVX10_2) && !is_cpu_extension_supported(BX_ISA_AVX10_V1_AUX))
+    BX_FATAL(("PANIC: AVX10_V1_AUX is expected to be enabled if AVX10_2 is enabled !"));
+  // AVX10_V2_AUX (OCP format converts) is enumerated by all ACE implementations
+  if (is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX) && !is_cpu_extension_supported(BX_ISA_AVX10_1))
+    BX_FATAL(("PANIC: AVX10_V2_AUX is reqired AVX10_1 to be enabled !"));
+  if (is_cpu_extension_supported(BX_ISA_ACE) && !is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX))
+    BX_FATAL(("PANIC: AVX10_V2_AUX is expected to be enabled if ACE is enabled !"));
   if (is_cpu_extension_supported(BX_ISA_AVX10_1) && !is_cpu_extension_supported(BX_ISA_AVX2))
     BX_FATAL(("PANIC: AVX10 is enabled when AVX2 is not supported !"));
   if (is_cpu_extension_supported(BX_ISA_AVX512) && !is_cpu_extension_supported(BX_ISA_AVX2))

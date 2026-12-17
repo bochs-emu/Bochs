@@ -837,6 +837,26 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 
  Support AVX10.2 instructions (will #UD otherwise).
 
+ Dependency: avx10_1, avx10_v1_aux
+
+- CPU Feature: avx10_v1_aux
+
+ Enables CPUID[0x00000024].subleaf[1].ECX[2]: AVX10_V1_AUX flag.
+ Enables AVX10_V1_AUX subset of AVX10.2 instructions (will #UD otherwise):
+   VPDPB[SS,SU,UU]D[S], VPDPW[SU,US,UU]D[S] (EVEX), VCVT[2]PH2[B,H]F8[S], VCVTBIASPH2[B,H]F8[S],
+   VCVT2PS2PHX, VCVTHF82PH.
+ Could be enabled on top of AVX10.1, all AVX10.2 implementations must enumerate it as well.
+
+ Dependency: avx10_1
+
+- CPU Feature: avx10_v2_aux
+
+ Enables CPUID[0x00000024].subleaf[1].ECX[3]: AVX10_V2_AUX flag.
+ Enables AVX10_V2_AUX (OCP format conversion) instructions (will #UD otherwise):
+   VCVTPS2[B,H]F8[S], VCVTROPS2HF8[S], VCVTBIASPS2[B,H]F8[S], VCVT[B,H]F82PS, VCVTBF82BF4S, VCVTHF82BF4S,
+   VCVTBF42HF8, VCVTBF82BF6S, VCVTHF82HF6S, VCVTBF62HF8, VCVTHF62HF8, VUNPACKB, VPMOVSSDB.
+ All ACE implementations must enumerate it as well.
+
  Dependency: avx10_1
 
 - CPU Feature: avx10_2_movrs
@@ -1154,19 +1174,17 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 - CPU Feature: ace
 
  Enables CPUID[0x00000007].subleaf[1].ECX[11]: ACE architecture flag.
- Enables CPUID[0x00000024].subleaf[1].ECX[3]: AVX10_V2_AUX flag (ECX[2] AVX10_V1_AUX is reported as well).
  Enables CPUID[0x0000001D].subleaf[0].EAX = 2 : max palette is 2.
  Enables CPUID[0x0000001D].subleaf[2].EAX[7:0] : palette 2, ACE_VSN = 1.
  Enables CPUID[0x0000000D].subleaf[20] : SCALEDATA XSAVE state component (128 bytes).
  Adds AMX SCALEDATA (Block Scale Register) state.
  Enables XCR0[20] (SCALEDATA) state.
- Enables ACE AVX10_V2_AUX (OCP format conversion) instructions (will #UD otherwise).
  Enables ACE tile instructions (TILEMOVROW/TILEMOVCOL write forms, BSRINIT, BSRMOV*, TOP*)
  (will #UD otherwise).
  Enables LDTILECFG palette 2 (will #GP otherwise).
 
  Dependency: BX_SUPPORT_EVEX, BX_SUPPORT_AMX
-             avx10_2, amx, amx_avx512
+             avx10_2, amx, amx_avx512, avx10_v2_aux
 
 - CPU Feature: apx
 
