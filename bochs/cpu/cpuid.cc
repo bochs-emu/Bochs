@@ -1731,7 +1731,8 @@ unsigned bx_cpuid_t::get_std_cpuid_avx10_leaf(Bit32u subfunction, cpuid_function
     //   [31:00]: reserved
     // EDX:
     //   [31:00]: reserved
-    if (is_cpu_extension_supported(BX_ISA_ACE) || is_cpu_extension_supported(BX_ISA_AVX512_BMM))
+    if (is_cpu_extension_supported(BX_ISA_ACE) || is_cpu_extension_supported(BX_ISA_AVX512_BMM) ||
+        is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ))
       leaf->eax = 1;
     else
       leaf->eax = 0;
@@ -1759,6 +1760,8 @@ unsigned bx_cpuid_t::get_std_cpuid_avx10_leaf(Bit32u subfunction, cpuid_function
     }
     if (is_cpu_extension_supported(BX_ISA_AVX512_BMM))
       leaf->ecx |= (1<<1);
+    if (is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ))
+      leaf->ecx |= (1<<7);
     break;
 
   default:
@@ -2852,6 +2855,9 @@ void bx_cpuid_t::sanity_checks() const
       BX_FATAL(("PANIC: AVX10_2 required to enable ACE or AMX_AVX512 !"));
     }
   }
+
+  if (is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ) && ! is_cpu_extension_supported(BX_ISA_AVX10_1))
+    BX_FATAL(("PANIC: AVX10 required to enable VPMLDSABFLYDQ !"));
 
   // ACE extends AMX_AVX512 instructions (TILEMOVROW, TCVTROW*)
   if (is_cpu_extension_supported(BX_ISA_ACE) && ! is_cpu_extension_supported(BX_ISA_AMX_AVX512))

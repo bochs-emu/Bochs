@@ -2161,6 +2161,9 @@ static const Bit64u BxOpcodeGroup_EVEX_0F3AC2[] = {
 static const Bit64u BxOpcodeGroup_EVEX_0F3ACE[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W1, BX_IA_EVEX_VGF2P8AFFINEQB_VdqHdqWdqIb_Kmask) };
 static const Bit64u BxOpcodeGroup_EVEX_0F3ACF[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W1, BX_IA_EVEX_VGF2P8AFFINEINVQB_VdqHdqWdqIb_Kmask) };
 
+// AVX10 VPMLDSABFLYDQ
+static const Bit64u BxOpcodeGroup_EVEX_0F3ADC[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W1 | ATTR_MASK_K0, BX_IA_EVEX_VPMLDSABFLYDQ_VdqHdqWdqIb) };
+
 #if BX_SUPPORT_APX
 static const Bit64u BxOpcodeGroup_EVEX_0F3AF0[] = {
   form_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VL128 | ATTR_EVEX_B0 | ATTR_VEX_W0 | ATTR_APX_NF0 | ATTR_APX_REX2, BX_IA_RORX_GdEdIb),
@@ -3581,7 +3584,7 @@ const Bit64u *BxOpcodeTableEVEX[256*5 + (BX_SUPPORT_APX ? 512 : 0)] = {
   /* D9 */ BxOpcodeGroup_ERR,
   /* DA */ BxOpcodeGroup_ERR,
   /* DB */ BxOpcodeGroup_ERR,
-  /* DC */ BxOpcodeGroup_ERR,
+  /* DC */ BxOpcodeGroup_EVEX_0F3ADC,
   /* DD */ BxOpcodeGroup_ERR,
   /* DE */ BxOpcodeGroup_ERR,
   /* DF */ BxOpcodeGroup_ERR,

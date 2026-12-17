@@ -1800,6 +1800,9 @@ bx_define_opcode(BX_IA_EVEX_VUNPACKB_VdqWdqIb_Kmask, "vunpackb", "vunpackb", &BX
 bx_define_opcode(BX_IA_EVEX_VPMOVSSDB_WdqVdq, "vpmovssdb", "vpmovssdb", &BX_CPU_C::VPMOVSSDB_MASK_WdqVdqM, &BX_CPU_C::VPMOVSSDB_WdqVdqR, BX_ISA_ACE, OP_mVQV, OP_Vdq, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
 bx_define_opcode(BX_IA_EVEX_VPMOVSSDB_WdqVdq_Kmask, "vpmovssdb", "vpmovssdb", &BX_CPU_C::VPMOVSSDB_MASK_WdqVdqM, &BX_CPU_C::VPMOVSSDB_MASK_WdqVdqR, BX_ISA_ACE, OP_mVQV, OP_Vdq, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
 
+// AVX10 VPMLDSABFLYDQ: ML-DSA butterfly, no masking (EVEX.aaa must be 0), no broadcast
+bx_define_opcode(BX_IA_EVEX_VPMLDSABFLYDQ_VdqHdqWdqIb, "vpmldsabflydq", "vpmldsabflydq", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPMLDSABFLYDQ_VdqHdqWdqIbR, BX_ISA_AVX10_VPMLDSABFLYDQ, OP_Vdq, OP_Hdq, OP_mVdq, OP_Ib, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+
 #if BX_SUPPORT_APX
 #include "ia_opcodes_evex_apx.def"
 #endif // BX_SUPPORT_APX

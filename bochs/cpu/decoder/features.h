@@ -128,6 +128,7 @@ x86_feature(BX_ISA_AMX_AVX512, "amx_avx512")                               /* AM
 x86_feature(BX_ISA_AVX10_1, "avx10_1")                                     /* AVX10.1 Instructions */
 x86_feature(BX_ISA_AVX10_2, "avx10_2")                                     /* AVX10.2 Instructions */
 x86_feature(BX_ISA_AVX10_2_MOVRS, "avx10_2_movrs")                         /* AVX10.2 MOVRS Instructions */
+x86_feature(BX_ISA_AVX10_VPMLDSABFLYDQ, "avx10_vpmldsabflydq")             /* AVX10 VPMLDSABFLYDQ (ML-DSA butterfly) Instruction */
 x86_feature(BX_ISA_ACE, "ace")                                             /* ACE Instructions */
 x86_feature(BX_ISA_XAPIC, "xapic")                                         /* XAPIC support */
 x86_feature(BX_ISA_X2APIC, "x2apic")                                       /* X2APIC support */
