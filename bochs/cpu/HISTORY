@@ -114,6 +114,7 @@ Changes after Bochs 3.1:
 - APIC: APIC read from an address crossing 32-bit boundary actually returns all zero in HW
 - SMC: Fixed potential SMC detection problem while running guest code with AMX enabled (XCR0.TILECFG=XCR0.TILEDATA=1)
 + Fixed incorrect assertion in assert_checks: require CS.L and CS.D_B to be mutually exclusive only in long mode, CS.L is silently ignored outside of long mode
+- VMX/Save-Restore: IA32_SPEC_CTRL shadow and mask VMCS fields were missing in save/restore (lost after restore)
 + VMX: vmcs.shadow_stack_prematurely_busy was not initialized on reset, until the first VMEXIT a stale value could suppress convertible EPT violation #VE or set exit reason bit 25 (shadow stack prematurely busy)
 + VMX: EPTP index VM-execution control was not loaded on VM entry, #VE information area reported stale or uninitialized EPTP index unless the guest executed VMFUNC EPTP switching
 - VMX: posted-interrupt processing with empty PIR and VIRR set RVI to 0xFF and delivered a bogus virtual interrupt 0xFF (instead should keep RVI unchanged when VIRR is empty)
@@ -143,6 +144,8 @@ Changes after Bochs 3.1:
 - VMX: EPT violation on guest paging-structure access with EPT A/D enabled must report both data read and data write in exit qualification bits 0 and 1
 - VMX: WRMSR to IA32_SPEC_CTRL with "virtualize IA32_SPEC_CTRL" control set must store the source operand in the IA32_SPEC_CTRL shadow (RDMSR returned stale value)
 - VMX: Fixed reserved bits checking of guest tmpDR6 on vmentry (the value was truncated to 32-bit before checking for reserved bits)
+- VMX: VM entry must fail if deliver-error-code is set for event other than hardware exception or for unrestricted guest with CR0.PE=0 (the check was skipped on CET capable CPUs with IA32_VMX_BASIC[56]=1)
+- VMX: unmasked interrupt-window VM exit must wake the guest from HLT and MWAIT states (the guest stayed halted)
 - SVM: Fixed VMRUN consistency checks
 - SVM: LMSW must treat the selective CR0 write intercept as non-selective (intercept regardless of the value written)
 - SVM: RSM intercept must be checked before #UD for RSM executed outside of SMM (SMM containerization)
@@ -170,6 +173,12 @@ Changes after Bochs 3.1:
 - SVM: event injection must push the whole 32-bit EVENTINJ error code (was truncated to 16 bits on the stack and in EXITINTINFO)
 - SVM: SVM VMEXIT saves a real-mode guest's CS as a code segment into VMCB
 - SVM: Avoid corruption of host CR2/DR6 when VMRUN fails with SVM_VMEXIT_INVALID after loading guest state (CR2/DR6 are not part of host restore state)
+- SVM: VMRUN failing with SVM_VMEXIT_INVALID wrote stale EVENTINJ from previous VMRUN into the VMCB and left V_IRQ pending event on the host
+- SVM: INIT must preserve VM_CR.LOCK and locked VM_CR.SVMDIS (were cleared by INIT, only RESET clears them)
+- SVM: pending V_IRQ must be masked again when V_TPR is raised to or above V_INTR_PRIO (virtual interrupt was delivered after guest CR8 write once unmasked by STI)
+- SVM: selective CR0 write intercept must report decode assist EXITINFO1 with MOV CRx indication and GPR number (EXITINFO1 was zero)
+- SVM: IOIO intercept with decode assist must report effective segment of OUTS in EXITINFO1[12:10] (was always reported as ES)
+- SMM/SVM: non-intercepted SMI in SVM guest mode must leave guest mode and RSM return to it (SMM handler was running with guest intercepts and nested paging)
 - TSC: IA32_TSC_ADJUST must be zero after hardware reset (read as minus the number of ticks passed before the reset)
 - LA57: LGDT, LIDT, LLDT and LTR must check base address canonical to the max supported linear address width (57-bit with LA57) regardless of current paging mode
 - LA57/VMX: VM entry must check host and guest linear address fields (segment and descriptor table bases, SYSENTER, CET and FRED) canonical to the max supported linear address width regardless of current paging mode
@@ -188,6 +197,7 @@ Changes after Bochs 3.1:
 - MEMTYPE: SVM nested paging must combine guest PAT memory type with host PAT memory type of the nested page table entry and honor host CR0.CD, nested page table accesses were reported with INVALID memory type
 - MEMTYPE: VMX guest-physical accesses with EPT must use EPT memory type in place of MTRR memory type and honor EPT IPAT bit (were using MTRR memory type)
 - CPUID: allow configuring i486dx4 model without x87 using cpu exclude_features
+- RDRAND/RDSEED: generate host/compiler independent random numbers, reproducible after save/restore
 - FRED: Fixed reserved bits checking for MSR_IA32_FRED_CONFIG (0x1d4), bug was introduced in Bochs 3.1 release
 - MTRR: Fixed reserved bits checking for MSR_MTRR_DEFTYPE (0x2ff)
 - MTRR/PAT: fixed effective memory type for MTRR WT + PAT WP (WP) and MTRR WP + PAT UC- (WC) combinations according to SDM

@@ -46,6 +46,7 @@ Changes after Bochs 3.1 release:
     - SMP: on activation debugger switches to the CPU that hit a breakpoint, watchpoint or magic breakpoint
     - Fixed debugger hang on binary compiled without readline (for example Win32) on a whitespace-only line at the prompt;
       blank lines in sourced scripts no longer repeat the previous command
+    - Debugger address translation must walk SVM nested page tables also when guest CR0.PG=0 (guest physical address was used as host physical by debugger)
   - Activation of the internal debugger at runtime, when Bochs compiled with the internal debugger
     was started without -dbg option (currently with the win32 and x11 display libraries). The gui debugger
     is activated if it is selected with 'debugger: gui=1' (win32 or GTK debugger gui),
