@@ -6729,6 +6729,9 @@ BX_CPP_INLINE void BX_CPU_C::updateFetchModeMask(void)
     BX_CPU_THIS_PTR user_pl = user_pl;
     // the 2nd page of a page split trace was cached with old CPL
     invalidatePageSplitTraces();
+#if BX_CPU_LEVEL >= 4
+    handleAlignmentCheck(/* CPL changed */);
+#endif
   }
 
 #if BX_SUPPORT_UINTR

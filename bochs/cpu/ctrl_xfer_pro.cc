@@ -142,10 +142,6 @@ BX_CPU_C::load_cs(bx_selector_t *selector, bx_descriptor_t *descriptor, Bit8u cp
 
   updateFetchModeMask(/* CS reloaded */);
 
-#if BX_CPU_LEVEL >= 4
-  handleAlignmentCheck(/* CPL change */);
-#endif
-
   // Loading CS will invalidate the EIP fetch window.
   invalidate_prefetch_q();
 }
