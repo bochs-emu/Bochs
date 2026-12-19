@@ -2162,6 +2162,7 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
   bx_phy_address entry_addr[4], ppf = LPFOf(vm->eptptr);
   Bit64u entry[4];
   int leaf;
+  bool a_update = false; // Accessed-bit is not set in one of the EPT entries used for the translation
 
 #if BX_SUPPORT_MEMTYPE
   // The MTRRs have no effect on the memory type used for an access to an EPT paging structures.
@@ -2198,6 +2199,7 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
   for (leaf = BX_LEVEL_PML4;; --leaf) {
     entry_addr[leaf] = ppf + ((guest_paddr >> (9 + 9*leaf)) & 0xff8);
     entry[leaf] = read_physical_qword(entry_addr[leaf], MEMTYPE(eptptr_memtype), AccessReason(BX_EPT_PTE_ACCESS + leaf));
+    if (! (entry[leaf] & 0x100)) a_update = true;
 
     offset_mask >>= 9;
     Bit64u curr_entry = entry[leaf];
@@ -2354,10 +2356,12 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
   if (BX_VMX_EPT_ACCESS_DIRTY_ENABLED) {
     // write access and Dirty-bit is not set in the leaf entry
     unsigned dirty_update = (rw & 1) && !(entry[leaf] & 0x200);
-    if (vm->vmexec_ctrls2.PML_ENABLE())
-      vmx_page_modification_logging(guest_laddr, guest_paddr, dirty_update);
+    if (a_update || dirty_update) {
+      if (vm->vmexec_ctrls2.PML_ENABLE())
+        vmx_page_modification_logging(guest_laddr, guest_paddr, dirty_update);
 
-    update_ept_access_dirty(entry_addr, entry, MEMTYPE(eptptr_memtype), leaf, rw & 1);
+      update_ept_access_dirty(entry_addr, entry, MEMTYPE(eptptr_memtype), leaf, rw & 1);
+    }
   }
 
 #if BX_SUPPORT_MEMTYPE
