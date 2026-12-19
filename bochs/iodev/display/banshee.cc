@@ -127,7 +127,6 @@ Bit32u register_r(Bit32u offset);
 void register_w(Bit32u offset, Bit32u data, bool log);
 void register_w_common(Bit32u offset, Bit32u data);
 Bit32u lfb_r(Bit32u offset);
-Bit32u lfb_w(Bit32u offset, Bit32u data, Bit32u mem_mask);
 Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride);
 Bit32s texture_w(Bit32u offset, Bit32u data);
 void cmdfifo_w(cmdfifo_info *f, Bit32u fbi_offset, Bit32u data);
@@ -1645,8 +1644,9 @@ void bx_banshee_c::mem_read(bx_phy_address addr, unsigned len, void *data)
   } else if ((addr & ~0x1ffffff) == pci_bar[1].addr) {
     if (offset >= v->fbi.lfb_base) {
       offset -= v->fbi.lfb_base;
+      offset &= 0x1ffffff;
       x = (offset << 0) & ((1 << v->fbi.lfb_stride) - 1);
-      y = (offset >> v->fbi.lfb_stride) & 0x1fff;
+      y = (offset >> v->fbi.lfb_stride);
 #ifdef BANSHEE_TILED_FB
       offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
@@ -1797,8 +1797,9 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
 
   if (offset >= v->fbi.lfb_base) {
     offset -= v->fbi.lfb_base;
+    offset &= 0x1ffffff;
     x = (offset << 0) & ((1 << v->fbi.lfb_stride) - 1);
-    y = (offset >> v->fbi.lfb_stride) & 0x1fff;
+    y = (offset >> v->fbi.lfb_stride);
 #ifdef BANSHEE_TILED_FB
     tiled_xy = true;
     offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;

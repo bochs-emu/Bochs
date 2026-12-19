@@ -741,13 +741,17 @@ bool bx_voodoo_base_c::update(void)
       for (yc=0, yti = 0; yc<iHeight; yc+=Y_TILESIZE, yti++) {
         for (xc=0, xti = 0; xc<iWidth; xc+=X_TILESIZE, xti++) {
           if (GET_TILE_UPDATED(xti, yti)) {
+#ifndef BANSHEE_TILED_FB
             if (v->banshee.half_mode) {
               if (v->banshee.double_width) {
                 vid_ptr = disp_ptr + ((yc >> 1) * pitch + xc);
               } else {
                 vid_ptr = disp_ptr + ((yc >> 1) * pitch + (xc << 1));
               }
-            } else {
+            }
+            else
+#endif
+            {
               vid_ptr = disp_ptr + (yc * pitch + (xc << 1));
             }
             tile_ptr = bx_gui->graphics_tile_get(xc, yc, &w, &h);
