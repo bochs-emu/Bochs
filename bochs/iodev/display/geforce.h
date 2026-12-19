@@ -426,8 +426,9 @@ struct gf_channel
   Bit32u d3d_zstencil_clear_value;
   Bit32u d3d_color_clear_value;
   Bit32u d3d_clear_surface;
-  Bit32u d3d_combiner_control;
-  Bit32u d3d_combiner_control_num_stages;
+  Bit32u d3d_combiner_num_stages;
+  bool d3d_combiner_unique_c0;
+  bool d3d_combiner_unique_c1;
   // indexed by texture coordinate set (up to 8)
   Bit32u d3d_tex_shader_op[8];
   Bit32u d3d_tex_shader_dotmapping[8];
