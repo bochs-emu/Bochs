@@ -4442,14 +4442,16 @@ float rc_get_var(Bit32u cw, Bit32u shift, float regs[16][4], Bit32u civ)
 
 void bx_geforce_c::d3d_register_combiners(gf_channel* ch, float regs[16][4], float out[4])
 {
-  for (Bit32u si = 0; si < ch->d3d_combiner_control_num_stages; si++) {
+  for (Bit32u si = 0; si < ch->d3d_combiner_num_stages; si++) {
     gf_combiner_stage* s = &ch->d3d_combiner_stages[si];
     if (s->icw[0] == 0 && s->icw[1] == 0)
       continue;
-    for (Bit32u ci = 0; ci < 4; ci++) {
-      regs[1][ci] = s->const_color[0][ci];
-      regs[2][ci] = s->const_color[1][ci];
-    }
+    if (si == 0 || ch->d3d_combiner_unique_c0)
+      for (Bit32u ci = 0; ci < 4; ci++)
+        regs[1][ci] = s->const_color[0][ci];
+    if (si == 0 || ch->d3d_combiner_unique_c1)
+      for (Bit32u ci = 0; ci < 4; ci++)
+        regs[2][ci] = s->const_color[1][ci];
     float vars[4][4];
     for (Bit32u civ = 0; civ < 4; civ++) {
       Bit32u icw = s->icw[(Bit32u)(civ == 3)];
@@ -5699,7 +5701,7 @@ void bx_geforce_c::d3d_triangle_clipped(gf_channel* ch, float v0[16][4], float v
   bool stencil_test_enable = ch->d3d_stencil_test_enable && ch->d3d_depth_bytes != 2;
   bool zstencil_enable = ch->d3d_depth_test_enable || stencil_test_enable;
   bool ps_enable = ch->d3d_shader_program_size != 0;
-  bool rc_enable = ch->d3d_combiner_control_num_stages != 0;
+  bool rc_enable = ch->d3d_combiner_num_stages != 0;
   float ps_tmp_regs16[4][64][4];
   float ps_tmp_regs32[4][64][4];
   float (*ps_tmp_regs_exp)[64][4] = ps_tmp_regs16;
@@ -7183,7 +7185,9 @@ void bx_geforce_c::d3d_mh_object(gf_channel* ch, Bit32u cls, Bit32u method, Bit3
   else
     ch->d3d_vs_temp_regs_count = 32;
   if (cls == 0x0096) {
-    ch->d3d_combiner_control_num_stages = 2;
+    ch->d3d_combiner_num_stages = 2;
+    ch->d3d_combiner_unique_c0 = false;
+    ch->d3d_combiner_unique_c1 = false;
     ch->d3d_tex_coord_count = 2;
   } else if (cls == 0x0097) {
     ch->d3d_tex_coord_count = 4;
@@ -7688,7 +7692,9 @@ void bx_geforce_c::d3d_mh_composite_matrix(gf_channel* ch, Bit32u cls, Bit32u me
 {
   Bit32u i = method & 0x00f;
   ch->d3d_composite_matrix[i] = uint32_as_float(param);
-  if (ch->d3d_card_type == 0x35)
+  if (ch->d3d_card_type == 0x20)
+    ch->d3d_transform_constant[0x00 + (i >> 2)][i & 3] = uint32_as_float(param);
+  else if (ch->d3d_card_type == 0x35)
     ch->d3d_transform_constant[0x3C + (i >> 2)][i & 3] = uint32_as_float(param);
 }
 
@@ -7901,12 +7907,10 @@ void bx_geforce_c::d3d_mh_eye_position(gf_channel* ch, Bit32u cls, Bit32u method
 void bx_geforce_c::d3d_mh_0096_09c(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
 {
   Bit32u i = method & 1;
-  for (Bit32u s = 0; s < 2; s++) {
-    ch->d3d_combiner_stages[s].const_color[i][0] = ((param >> 16) & 0xff) / 255.0f;
-    ch->d3d_combiner_stages[s].const_color[i][1] = ((param >> 8) & 0xff) / 255.0f;
-    ch->d3d_combiner_stages[s].const_color[i][2] = ((param >> 0) & 0xff) / 255.0f;
-    ch->d3d_combiner_stages[s].const_color[i][3] = ((param >> 24) & 0xff) / 255.0f;
-  }
+  ch->d3d_combiner_stages[0].const_color[i][0] = ((param >> 16) & 0xff) / 255.0f;
+  ch->d3d_combiner_stages[0].const_color[i][1] = ((param >> 8) & 0xff) / 255.0f;
+  ch->d3d_combiner_stages[0].const_color[i][2] = ((param >> 0) & 0xff) / 255.0f;
+  ch->d3d_combiner_stages[0].const_color[i][3] = ((param >> 24) & 0xff) / 255.0f;
 }
 
 void bx_geforce_c::d3d_mh_0097_298(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
@@ -8630,12 +8634,13 @@ void bx_geforce_c::d3d_mh_combiner_color_ocw(gf_channel* ch, Bit32u cls, Bit32u 
 
 void bx_geforce_c::d3d_mh_combiner_control(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
 {
-  ch->d3d_combiner_control = param;
-  ch->d3d_combiner_control_num_stages = param & 0xf;
-  if (ch->d3d_combiner_control_num_stages > 8) {
-    BX_ERROR(("register combiners: %d stages, using 8", ch->d3d_combiner_control_num_stages));
-    ch->d3d_combiner_control_num_stages = 8;
+  ch->d3d_combiner_num_stages = param & 0xf;
+  if (ch->d3d_combiner_num_stages > 8) {
+    BX_ERROR(("register combiners: %d stages, using 8", ch->d3d_combiner_num_stages));
+    ch->d3d_combiner_num_stages = 8;
   }
+  ch->d3d_combiner_unique_c0 = (param >> 12) & 1;
+  ch->d3d_combiner_unique_c1 = (param >> 16) & 1;
 }
 
 void bx_geforce_c::d3d_mh_tex_shader_op(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
