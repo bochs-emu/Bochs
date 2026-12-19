@@ -1,6 +1,6 @@
 Changes after Bochs 3.1 release:
 
-(up to date with commits done till 2 Dec 2026)
+(up to date with commits done till 19 Dec 2026)
 
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
@@ -117,11 +117,9 @@ Changes after Bochs 3.1 release:
     - Text modes with more than 255 rows are rejected instead of being passed to the display library
     - Screen is redrawn on VBE enable / disable (stale screen content after a mode switch)
     - Fixed screen update below the split line in mode 13h and mode X and with pel panning (stale screen content)
-    - Implemented CGA / Hercules compatible addressing (CRTC17 bits 0/1 clear) in the 16 color modes: the row scan
-      counter replaces memory address bit 13/14, the offset register and line compare are honored (was handled as
-      CGA mode 6 only; garbled level intro animations in the DOS game Prehistorik 2) (#166)
-    - Graphics modes use the CRTC09 scan line count (tweaked modes like 160x100 / 320x100), pel panning works in
-      256 color modes, PEL mask and Color Select register are applied in all modes
+    - Implemented CGA / Hercules compatible addressing in the 16 color modes (garbled intro animations in Prehistorik 2) (#166)
+    - Fixed tweaked graphics modes (160x100 / 320x100), pel panning in 256 color modes and mode X (Jazz Jackrabbit
+      pause menu corruption) (#296), PEL mask and Color Select register
   - Voodoo
     - Fixed crash when the screen is redrawn (e.g. by the debugger) before a display mode is set (#666)
     - Voodoo2: memory FIFO works after restoring a saved state (all writes were dropped)
@@ -138,6 +136,9 @@ Changes after Bochs 3.1 release:
     - Hardware cursor is redrawn when the guest changes its shape
     - Double width modes keep the right screen width when the mode is enabled again or after restore
     - Fixed crash when a 2D BLT command is continued after restoring a saved state
+    - Hardware cursor over the 3D overlay uses the overlay pixel format and tiling (wrong pixels below the cursor)
+    - Writes to tiled memory in normal LFB mode are shown at the right position (horizontally jumping cube in
+      Win95 DirectX 7 3D software rendering test)
   - Cirrus
     - Fixed guest-to-host stack buffer overflow in color expand video-to-video BitBLT
     - Reject BitBLT operations crossing the video memory boundaries
@@ -160,7 +161,7 @@ Changes after Bochs 3.1 release:
       - #860: Rewrite cubemap LOD calculation
       - #864: Allow rendering to swizzled texture
       - #869: Fix object migration between subchannels
-      - #871: Implement 2D lines
+      - #871, #1037, #1066: Implement 2D lines (with pen styles, LIN class lines with NV20)
       - #873: Implement bump mapping with luminance
       - #928: Add back-transform support for NV20
       - #942: Fix inline array method handler registration for NV15 (crashes in 3D demos)
@@ -178,6 +179,7 @@ Changes after Bochs 3.1 release:
       - #1012: Add Direct3D stencil operation values (stencil buffer demos with NV40)
       - #1017: Implement register combiners bias and scale (shadows in shadow mapping demo with NV20 and NV35)
       - #1026, #1029, #1031, #1034: Faster vertex / pixel shader processing (shader cache) and VRAM access (14-25% speedup per change in 3D demos)
+      - #1070: Allow to turn off per stage color constants (Mars missing in Doom 3 main menu with NV20)
   - Hard drive / HD image
     - VVFAT: Fixed LongName handling in vvfat disks
     - VVFAT: Adding path prefix "fat32:" forces using FAT32 file system
@@ -197,6 +199,9 @@ Changes after Bochs 3.1 release:
     - Undoable/volatile images: fixed multi-sector reads mixing changed and unchanged sectors (wrong data read from the base image)
     - VBOX, VMWARE4: cached data is written to the image before saving the simulation state
     - VVFAT: guest-written directory and FAT data is bounds checked when committing changes (host memory corruption)
+    - VVFAT: broken or stale long file name chains are discarded (two files merged into one wrongly named file
+      when writing back changes after a file deletion) (#1065)
+    - Undoable/volatile/growing images: redolog write errors are detected and reported (#986)
   - CD-ROM
     - Model parameter now supports format "VENDOR:PRODUCT:REV" for ATAPI inquiry
     - Fixed MODE SENSE(6) header and response lengths and GET PERFORMANCE maximum number of descriptors
@@ -330,7 +335,7 @@ Changes after Bochs 3.1 release:
   - General
     - Set Windows system timer resolution to 1ms. This help to reduce artefacts (clicking noises) during sound playback
     - Save/restore: failures while saving the simulation state are reported instead of being ignored, restore
-      fails if a data file is missing (guest resumed with zeroed RAM) (#985)
+      fails if a data file is missing (guest resumed with zeroed RAM) (#985, #986)
     - Save/restore: negative signed values keep their sign bit (guest TSC jumped by 2^63, older Linux hang) (#964)
     - Builds without plugins: fixed crash or PANIC after loading a Banshee / Voodoo3 configuration twice
 
@@ -338,6 +343,9 @@ Changes after Bochs 3.1 release:
   - All guis
     - Guest display modes out of the gui bounds (resolution, bpp) no longer PANIC, an error message is shown
       instead until the guest switches to a valid mode or the reset / power button is pressed
+  - nogui
+    - 15/16/24/32 bpp VBE modes no longer flood the log with error messages, VBE modes up to 2560x1600 are
+      available (was limited to 1024x768)
   - win32 gui
     - Fixed crash on paste when the clipboard has no text
     - Faster text mode character drawing
