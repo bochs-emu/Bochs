@@ -1530,6 +1530,8 @@ direntry_t* vvfat_image_t::read_direntry(Bit8u *buffer, Bit8u *buffer_end, char 
   const Bit8u lfn_map[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
   direntry_t *entry;
   bool entry_ok = 0, has_lfn = 0;
+  int lfn_next = 0;     // LFN ordinal expected next
+  Bit8u lfn_chksum = 0; // SFN checksum stored in the LFN chain
   char lfn_tmp[BX_PATHNAME_LEN];
   int i;
 
@@ -1548,17 +1550,37 @@ direntry_t* vvfat_image_t::read_direntry(Bit8u *buffer, Bit8u *buffer_end, char 
     } else if ((entry->name[0] != '.') && (entry->name[0] != 0xe5) &&
                ((entry->attributes & 0x0f) != 0x08)) {
       if (is_long_name(entry)) {
-        for (i = 0; i < 13; i++) {
-          lfn_tmp[i] = buffer[lfn_map[i]];
+        int ord = entry->name[0] & 0x1f;
+        if (entry->name[0] & 0x40) {
+          // first stored entry (last logical part) starts a new LFN chain
+          memset(filename, 0, BX_PATHNAME_LEN);
+          has_lfn = 1;
+          lfn_next = ord;
+          lfn_chksum = entry->reserved[1];
         }
-        lfn_tmp[i] = 0;
-        if ((strlen(lfn_tmp) + strlen(filename)) < BX_PATHNAME_LEN) {
-          strcat(lfn_tmp, filename);
-          strcpy(filename, lfn_tmp);
+        if (!has_lfn || (ord == 0) || (ord != lfn_next) ||
+            (entry->reserved[1] != lfn_chksum)) {
+          // broken LFN chain: discard it
+          has_lfn = 0;
+          memset(filename, 0, BX_PATHNAME_LEN);
+        } else {
+          for (i = 0; i < 13; i++) {
+            lfn_tmp[i] = buffer[lfn_map[i]];
+          }
+          lfn_tmp[i] = 0;
+          if ((strlen(lfn_tmp) + strlen(filename)) < BX_PATHNAME_LEN) {
+            strcat(lfn_tmp, filename);
+            strcpy(filename, lfn_tmp);
+          }
+          lfn_next--;
         }
-        has_lfn = 1;
         buffer += 32;
       } else {
+        if (has_lfn && ((lfn_next != 0) || (fat_chksum(entry) != lfn_chksum))) {
+          // orphaned or stale LFN (e.g. SFN deleted / renamed by a non-LFN aware OS)
+          has_lfn = 0;
+          memset(filename, 0, BX_PATHNAME_LEN);
+        }
         if (!has_lfn) {
           if (entry->name[0] == 0x05) entry->name[0] = 0xe5;
           memcpy(filename, entry->name, 8);
@@ -1577,6 +1599,9 @@ direntry_t* vvfat_image_t::read_direntry(Bit8u *buffer, Bit8u *buffer_end, char 
         entry_ok = 1;
       }
     } else {
+      // deleted entry, dot entry or volume label breaks any pending LFN chain
+      has_lfn = 0;
+      memset(filename, 0, BX_PATHNAME_LEN);
       buffer += 32;
     }
   } while (!entry_ok);
