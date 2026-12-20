@@ -1073,6 +1073,9 @@ static void bx_sim_loop(void)
     if (setjmp(BX_CPU_C::jmp_buf_env)) {
       // can get here only from exception function or VMEXIT
       BX_CPU(processor)->icount++;
+      // commit new RIP/RSP, same as cpu_loop() does after its setjmp
+      BX_CPU(processor)->prev_rip = BX_CPU(processor)->get_instruction_pointer();
+      BX_CPU(processor)->speculative_rsp = false;
       run = false;
     }
     while (1) {

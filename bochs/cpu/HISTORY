@@ -37,6 +37,7 @@ Changes after Bochs 3.1:
 - CPUID: correctly report presence of subleaf=1 in CPUID Leaf 0x0000001E: AMX: TMUL Information Main leaf (when present)
 - CPUID: fixed CPUID 0x0000000B: Extended Topology leaf - core level must report total x2APIC ID shift, do not report reserved package domain type, report thread and core levels also in non-SMP build
 - CPUID: minor adjustments in CPUID 0x00000001/0x80000001 and CPUID 0x80000008 for various CPU models (better matching hardware dump)
+- SMP: commit prev_rip after exception or VM exit in SMP simulation loop, stale prev_rip caused code breakpoint match and fault reporting on the previous instruction (#1068)
 - AMX: TILELOADD/TILESTORED must #UD if memory operand is encoded without SIB byte, use zero stride when SIB has no index register (was using RSP)
 - GATHER: VGATHER*/VSCATTER* suspended by a fault: deliver data breakpoint #DB pending from already completed elements in lieu of the fault (with RF=1) instead of dropping it
 - GATHER: VEX encoded VGATHER* must clear mask register bits above VL before gathering any element (also when suspended by a fault)
