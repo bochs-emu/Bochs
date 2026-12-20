@@ -1067,7 +1067,9 @@ static void bx_sim_loop(void)
     // the next processor.
 
     static int quantum = SIM->get_param_num(BXPN_SMP_QUANTUM)->get();
-    Bit32u executed = 0, processor = 0;
+    // executed and processor are modified after setjmp and used after
+    // longjmp from exception(), they must be volatile to keep their values
+    volatile Bit32u executed = 0, processor = 0;
     bool run = true;
 
     if (setjmp(BX_CPU_C::jmp_buf_env)) {
@@ -1088,12 +1090,13 @@ static void bx_sim_loop(void)
        // see how many instruction it was able to run
        Bit32u n = (Bit32u)(BX_CPU(processor)->get_icount() - BX_CPU(processor)->icount_last_sync);
        if (n == 0) n = quantum; // the CPU was halted
-       executed += n;
+       executed = executed + n;
 
-       if (++processor == BX_SMP_PROCESSORS) {
+       processor = processor + 1;
+       if (processor == BX_SMP_PROCESSORS) {
          processor = 0;
          BX_TICKN(executed / BX_SMP_PROCESSORS);
-         executed %= BX_SMP_PROCESSORS;
+         executed = executed % BX_SMP_PROCESSORS;
        }
 
        BX_CPU(processor)->icount_last_sync = BX_CPU(processor)->get_icount();
