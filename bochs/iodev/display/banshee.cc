@@ -2868,12 +2868,12 @@ void bx_banshee_c::blt_rectangle_fill()
   }
   BX_LOCK(render_mutex);
   dst_ptr = &v->fbi.ram[dbase + dy * dpitch + dx * dpxsize];
-  for (y = 0; y < h; y++) {
+  for (y = dy; y < (dy + h); y++) {
     dst_ptr1 = dst_ptr;
-    for (x = 0; x < w; x++) {
+    for (x = dx; x < (dx + w); x++) {
 #ifdef BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
-        dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, dbase, dpitch);
+        dst_ptr1 = blt_calc_tiled_vidptr(x, y, dbase, dpitch);
       }
 #endif
       if (colorkey_en & 2) {
@@ -2937,7 +2937,7 @@ void bx_banshee_c::blt_pattern_fill_mono()
       if ((set) || !BLT.transp) {
 #ifdef BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
-          dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, BLT.dst_base, dpitch);
+          dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
         }
 #endif
         if (colorkey_en & 2) {
@@ -2992,7 +2992,7 @@ void bx_banshee_c::blt_pattern_fill_color()
       pat_ptr2 = pat_ptr1 + ((x + BLT.patsx) & 7) * dpxsize;
 #ifdef BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
-        dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, BLT.dst_base, dpitch);
+        dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
       }
 #endif
       if (colorkey_en & 2) {
