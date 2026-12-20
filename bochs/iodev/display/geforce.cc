@@ -3315,7 +3315,8 @@ void bx_geforce_c::d3d_texture_process_format(gf_texture* tex)
     if ((tex->format & 0x40) != 0)
       tex->unnormalized = true;
     tex->format &= 0x9f;
-  } else if (tex->format == 0x12 ||
+  } else if (tex->format == 0x11 ||
+             tex->format == 0x12 ||
              tex->format == 0x1b ||
              tex->format == 0x1e) {
     tex->linear = true;
@@ -3337,6 +3338,7 @@ void bx_geforce_c::d3d_texture_process_format(gf_texture* tex)
     case 0x03: // X1R5G5B5
     case 0x04: // A4R4G4B4
     case 0x05: // R5G6B5
+    case 0x11: // R5G6B5
     case 0x27: // R6G5B5
     case 0x28: // G8B8
     case 0x82: // A1R5G5B5
@@ -3835,6 +3837,7 @@ void bx_geforce_c::d3d_sample_texture(gf_channel* ch,
       break;
     }
     case 0x05:
+    case 0x11:
     case 0x84: { // R5G6B5
       Bit16u value = dma_read16(tex->dma_obj, tex_ofs);
       color_int[0] = 1;
@@ -9845,7 +9848,7 @@ Bit32u bx_geforce_c::register_read32(Bit32u address)
   } else if (address == 0x600804) {
     value = BX_GEFORCE_THIS crtc_config;
   } else if (address == 0x600808) {
-    BX_GEFORCE_THIS crtc_raster_pos ^= 1; // fake
+    BX_GEFORCE_THIS crtc_raster_pos = (BX_GEFORCE_THIS crtc_raster_pos + 1) & 0xfff; // fake
     value = (VGA_READ(0x03da, 1) << 13) | BX_GEFORCE_THIS crtc_raster_pos; // hack
   } else if (address == 0x60080c) {
     value = BX_GEFORCE_THIS crtc_cursor_offset;
