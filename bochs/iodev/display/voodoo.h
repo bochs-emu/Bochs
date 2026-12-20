@@ -175,6 +175,7 @@ private:
   bool   blt_ptr_valid(Bit8u *ptr, int len);
   Bit8u  blt_colorkey_check(Bit8u *ptr, Bit8u pxsize, bool dst);
   Bit32u blt_yuv_conversion(Bit8u *ptr, int xc, int yc, int pitch, Bit8u fmt, Bit8u pxsize);
+  Bit8u* blt_calc_tiled_vidptr(int x, int y, Bit32u base, Bit32u pitch);
 
   void   blt_rectangle_fill(void);
   void   blt_pattern_fill_mono(void);
