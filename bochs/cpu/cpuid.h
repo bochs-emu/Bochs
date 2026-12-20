@@ -758,19 +758,30 @@ typedef bx_cpuid_t* (*bx_create_cpuid_method)(BX_CPU_C *cpu);
 //    [1:1]   USER_DOITM (User Data Operand Independent Timing)
 //    [4:2]   reserved
 //    [5:5]   Support immediate forms of RDMSR and WRMSRNS instructions
-//    [7:6]   reserved
+//    [6:6]   MTT support
+//    [7:7]   reserved
 //    [8:8]   Support IA32_SOC_CAPABILITIES MSR
 //   [10:9]   reserved
 //  [11:11]   ACE support
-//  [31:12]   reserved
+//  [12:12]   reserved
+//  [13:13]   BMI3 support
+//  [31:14]   reserved
 
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED0              (1 <<  0)
 #define BX_CPUID_STD7_SUBLEAF1_ECX_USER_DOITM             (1 <<  1)
-// ...
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED2              (1 <<  2)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED3              (1 <<  3)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED4              (1 <<  4)
 #define BX_CPUID_STD7_SUBLEAF1_ECX_MSR_IMM                (1 <<  5)
-// ...
+#define BX_CPUID_STD7_SUBLEAF1_ECX_MTT                    (1 <<  6)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED7              (1 <<  7)
 #define BX_CPUID_STD7_SUBLEAF1_ECX_IA32_SOC_CAP_MSR       (1 <<  8)
-// ...
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED9              (1 <<  9)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED10             (1 << 10)
 #define BX_CPUID_STD7_SUBLEAF1_ECX_ACE                    (1 << 11)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_RESERVED12             (1 << 12)
+#define BX_CPUID_STD7_SUBLEAF1_ECX_BMI3                   (1 << 13)
+// ...
 
 // CPUID defines - features CPUID[0x00000007].EDX  [subleaf 1]
 // -----------------------------
