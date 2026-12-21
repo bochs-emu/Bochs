@@ -4158,6 +4158,14 @@ public: // for now...
 
   // AVX10.3 fp8 to bf16 convert instructions
   BX_SMF void VCVTF82BF16_VbhWf8R(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 bf16 to fp8 convert instructions
+  BX_SMF void VCVTBF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX

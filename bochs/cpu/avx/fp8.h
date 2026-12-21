@@ -61,6 +61,12 @@ BX_CPP_INLINE float_bf8 pack_float_bf8(int sign, int exp, int signif) { return (
 #endif
 #define BX_BF8_BIAS  (0xF) // E5M2 shares FP16's exponent width and bias
 
+#ifndef BX_BF16_BIAS
+#define BX_BF16_BIAS (0x7F) // BF16 shares FP32's exponent width and bias
+#endif
+
+static const int bf16_to_bf8_exp_rebias = BX_BF16_BIAS - BX_BF8_BIAS;
+
 /*----------------------------------------------------------------------------
  * E4M3 (HF8)
  *
@@ -88,6 +94,7 @@ BX_CPP_INLINE float_hf8 pack_float_hf8(int sign, int exp, int signif) { return (
 #define BX_HF8_BIAS  (0x7)
 
 static const int fp16_to_hf8_exp_rebias = BX_FP16_BIAS - BX_HF8_BIAS;
+static const int bf16_to_hf8_exp_rebias = BX_BF16_BIAS - BX_HF8_BIAS;
 
 /*----------------------------------------------------------------------------
  * E3M2 (BF6)
@@ -149,6 +156,8 @@ float_bf8 convert_truncate_fp16_to_bf8_bias(float16 a, Bit8u bias, bool saturate
 float_bf8 convert_ne_fp16_to_bf8(float16 a, bool saturate_overflow);
 float_bf8 convert_ne_fp32_to_bf8(float32 a, bool saturate_overflow);
 float_bf8 convert_truncate_fp32_to_bf8_bias(float32 a, Bit32u bias, bool saturate_overflow);
+float_bf8 convert_ne_bf16_to_bf8(bfloat16 a, bool saturate_overflow);
+float_bf8 convert_truncate_bf16_to_bf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow);
 float32   convert_bf8_to_fp32(float_bf8 a);
 bfloat16  convert_bf8_to_bfloat16(float_bf8 a);
 float_bf6 convert_bf8_to_bf6(float_bf8 a);
@@ -160,6 +169,8 @@ float_hf8 convert_truncate_fp16_to_hf8_bias(float16 a, Bit8u bias, bool saturate
 float_hf8 convert_ne_fp16_to_hf8(float16 a, bool saturate_overflow);
 float_hf8 convert_fp32_to_hf8(float32 a, bool saturate_overflow, unsigned rounding);
 float_hf8 convert_truncate_fp32_to_hf8_bias(float32 a, Bit32u bias, bool saturate_overflow);
+float_hf8 convert_ne_bf16_to_hf8(bfloat16 a, bool saturate_overflow);
+float_hf8 convert_truncate_bf16_to_hf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow);
 float32   convert_hf8_to_fp32(float_hf8 a);
 bfloat16  convert_hf8_to_bfloat16(float_hf8 a);
 float_hf6 convert_hf8_to_hf6(float_hf8 a);

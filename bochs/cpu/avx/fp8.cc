@@ -33,6 +33,7 @@
 /////////////////////////////////////////////////////////////////////////
 
 #include "softfloat3e/include/softfloat.h"
+#include "bf16.h"
 #include "fp8.h"
 
 /*----------------------------------------------------------------------------
@@ -333,6 +334,79 @@ float32 convert_bf8_to_fp32(float_bf8 a)
 bfloat16 convert_bf8_to_bfloat16(float_bf8 a)
 {
   return (bfloat16) (convert_bf8_to_fp32(a) >> 16);
+}
+
+// Convert bfloat16 (BF16) number to E5M2 BF8 number, RNE rounding.
+// BF16 is the upper half of FP32, so widening it is exact and the FP32
+// converter then rounds the very same 7-bit significand: the FP32 path can be
+// reused as is. BF16 denormals lie far below the smallest BF8 denormal and
+// underflow to +-0 there, which is what a dedicated BF16 conversion would do.
+float_bf8 convert_ne_bf16_to_bf8(bfloat16 a, bool saturate_overflow)
+{
+  return convert_ne_fp32_to_bf8(((float32) a) << 16, saturate_overflow);
+}
+
+// Convert bfloat16 (BF16) number to E5M2 BF8 number using bias rounding: the
+// bias byte is added to the sub-mantissa bits of the source and the result is
+// then truncated. The bias is not aligned to BF16's own 7-bit mantissa but to
+// a 10-bit one, as if the source significand had been left-justified into the
+// FP16 mantissa field first, so the bias byte covers exactly the 8 bits BF8
+// does not keep - the same alignment the FP16 source form of the instruction
+// uses. Denormal results are truncated, there is no rounding up.
+float_bf8 convert_truncate_bf16_to_bf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow)
+{
+  int signA = bf16_sign(a);
+  int expA  = bf16_exp(a);
+  int sigA  = bf16_fraction(a);
+
+  if (expA == 0xFF) {
+    if (! sigA) {
+      // a is infinity
+      if (saturate_overflow)
+        return pack_float_bf8(signA, 0x1E, 0x3); // max signif value
+      else
+        return pack_float_bf8(signA, 0x1F, 0x0); // keep infinity
+    }
+
+    return pack_float_bf8(signA, 0x1F, 0x2 | ((sigA >> 5) & 0x1)); // make it QNaN
+  }
+
+  // Every BF16 zero or denormal lies far below the smallest BF8 denormal, so
+  // the result is exactly zero regardless of the bias.
+  if (! expA) return pack_float_bf8(signA, 0, 0);
+
+  int newexp = expA - bf16_to_bf8_exp_rebias;
+
+  if (newexp >= 31) {
+    if (saturate_overflow) return pack_float_bf8(signA, 0x1E, 0x3);
+    else                   return pack_float_bf8(signA, 0x1F, 0x0);
+  }
+
+  // Align the significand so that the two bits BF8 keeps sit at [9:8] and the
+  // eight bits the bias covers sit right below them, at [7:0]. A denormal
+  // result is shifted down into that same grid, with the implicit one shifted
+  // in and the exponent pinned to zero, so that the bias always acts on the
+  // eight bits immediately below the result's own mantissa. When the shift
+  // exceeds the width of the (J-bit + mantissa) field the significand is gone
+  // and only the bias is left, which on its own cannot reach the smallest
+  // denormal.
+  int e_o = newexp, m_b = sigA << 3;
+
+  if (newexp <= 0) {
+    int shift = 1 - newexp;
+    e_o = 0;
+    m_b = (shift <= 11) ? ((0x400 | m_b) >> shift) : 0;
+  }
+
+  m_b += bias;
+  e_o += (m_b >> 10); // carry out of the aligned mantissa
+
+  if (e_o >= 31) {
+    if (saturate_overflow) return pack_float_bf8(signA, 0x1E, 0x3);
+    else                   return pack_float_bf8(signA, 0x1F, 0x0);
+  }
+
+  return pack_float_bf8(signA, e_o & 0x1F, (m_b >> 8) & 0x3);
 }
 
 // Convert packed FP8 E5M2 to FP6 E3M2, RNE rounding with saturation.
@@ -719,6 +793,66 @@ float32 convert_hf8_to_fp32(float_hf8 a)
 bfloat16 convert_hf8_to_bfloat16(float_hf8 a)
 {
   return (bfloat16) (convert_hf8_to_fp32(a) >> 16);
+}
+
+// Convert bfloat16 (BF16) number to E4M3 HF8 number, RNE rounding.
+// Goes through the exact BF16 to FP32 widening, the same way
+// convert_ne_bf16_to_bf8() does.
+float_hf8 convert_ne_bf16_to_hf8(bfloat16 a, bool saturate_overflow)
+{
+  return convert_fp32_to_hf8(((float32) a) << 16, saturate_overflow, softfloat_round_near_even);
+}
+
+// Convert bfloat16 (BF16) number to E4M3 HF8 number using bias rounding, with
+// the source significand left-justified into a 10-bit mantissa the same way
+// convert_truncate_bf16_to_bf8_bias() does. HF8 keeps one bit more than BF8,
+// leaving a 7-bit sub-mantissa, so only the upper 7 bits of the bias byte
+// take part - again as in the FP16 source form of the instruction.
+float_hf8 convert_truncate_bf16_to_hf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow)
+{
+  int aSign = bf16_sign(a);
+  int aExp  = bf16_exp(a);
+  int aSig  = bf16_fraction(a);
+
+  if (aExp == 0xFF) {
+    // NaN/Inf = s.1111.111, or saturate infinity to E4M3_MAX = s.1111.110
+    if (! aSig) return pack_float_hf8(aSign, 0xF, 0x7 - saturate_overflow);
+
+    return pack_float_hf8(aSign, 0xF, 0x7);
+  }
+
+  // Every BF16 zero or denormal lies far below the smallest E4M3 denormal, so
+  // the result is exactly zero regardless of the bias.
+  if (! aExp) return pack_float_hf8(aSign, 0, 0);
+
+  int newexp = aExp - bf16_to_hf8_exp_rebias;
+
+  if (newexp >= 16) {
+    return pack_float_hf8(aSign, 0xF, 0x7 - saturate_overflow);
+  }
+
+  // The three bits HF8 keeps are aligned to [10:8] and the bias covers the
+  // eight bits below them, see convert_truncate_bf16_to_bf8_bias().
+  int e_o = newexp, m_b = aSig << 4;
+
+  if (newexp <= 0) {
+    int shift = 1 - newexp;
+    e_o = 0;
+    m_b = (shift <= 12) ? ((0x800 | m_b) >> shift) : 0;
+  }
+
+  m_b += bias;
+  e_o += (m_b >> 11); // carry out of the aligned mantissa
+
+  if (e_o >= 16) {
+    return pack_float_hf8(aSign, 0xF, 0x7 - saturate_overflow);
+  }
+
+  int signif = (m_b >> 8) & 0x7;
+  if (saturate_overflow && e_o == 0xF && signif == 0x7)
+    signif = 0x6;
+
+  return pack_float_hf8(aSign, e_o & 0xF, signif);
 }
 
 // Convert packed FP8 E4M3 to FP6 E2M3, RNE rounding with saturation.
