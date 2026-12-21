@@ -105,35 +105,30 @@ float_bf8 convert_truncate_fp16_to_bf8_bias(float16 a, Bit8u bias, bool saturate
     m_n = n.frac;
   }
 
-  int e_b = e_n;
-  int m_b = m_n + bias;
-  if (m_b & 0xFC00) e_b++; // carry out of the 10-bit mantissa
-  m_b &= 0x3FF;
+  // The bias always acts on the eight mantissa bits immediately below the two
+  // bits BF8 keeps, which sit at [9:8] of the FP16 mantissa. A result that
+  // underflows into the BF8 denormal range is therefore shifted down into that
+  // same grid first, with the implicit one shifted in and the exponent pinned
+  // to zero, and only then is the bias added. When the shift exceeds the width
+  // of the (J-bit + mantissa) field the significand is gone and only the bias
+  // is left, which on its own cannot reach the smallest denormal.
+  int e_o = e_n, m_b = m_n;
 
-  if (e_b >= 0x1F) {
+  if (e_n <= 0) {
+    int shift = 1 - e_n;
+    e_o = 0;
+    m_b = (shift <= 11) ? ((0x400 | m_b) >> shift) : 0;
+  }
+
+  m_b += bias;
+  e_o += (m_b >> 10); // carry out of the aligned mantissa
+
+  if (e_o >= 0x1F) {
     if (saturate_overflow) return pack_float_bf8(signA, 0x1E, 0x3);
     else                   return pack_float_bf8(signA, 0x1F, 0x0);
   }
 
-  int e_o, m_o;
-  if (e_b <= 0) {
-    // Underflow into the BF8 denormal range or all the way to zero. When the
-    // shift needed exceeds the width of the (J-bit + mantissa) field, the
-    // result is exactly zero regardless of how large bias is - an 8-bit
-    // bias term can never be large enough to rescue a value this far below
-    // the smallest denormal.
-    e_o = m_o = 0;
-    if ((9 - e_b) <= 11) {
-      int mant_u = m_b | 0x400;
-      m_o = mant_u >> (9 - e_b);
-    }
-  }
-  else {
-    e_o = e_b;
-    m_o = m_b >> 8;
-  }
-
-  return pack_float_bf8(signA, e_o & 0x1F, m_o & 0x3);
+  return pack_float_bf8(signA, e_o & 0x1F, (m_b >> 8) & 0x3);
 }
 
 // convert half precision floating point number (fp16) to E5M2 BF8 number,
@@ -439,9 +434,9 @@ float16 convert_hf8_to_fp16(float_hf8 a)
 }
 
 // Convert half precision floating point number (fp16) to E4M3 HF8 number
-// using bias rounding: add an 8-bit unsigned BIAS number (shifted right by
-// 1, since E4M3 discards one fewer mantissa bit than E5M2) to the mantissa
-// and truncate. Bias rounding is not a rounding mode selectable via a mode
+// using bias rounding: add an 8-bit unsigned BIAS number to the eight
+// mantissa bits sitting right below the 3-bit E4M3 mantissa and then
+// truncate. Bias rounding is not a rounding mode selectable via a mode
 // operand - it is a distinct operation that takes the bias as an explicit
 // per-element operand.
 //
@@ -467,39 +462,41 @@ float_hf8 convert_truncate_fp16_to_hf8_bias(float16 a, Bit8u bias, bool saturate
     return pack_float_hf8(aSign, 0xF, 0x7);
   }
 
-  // Every FP16 zero or denormal lies below the smallest E4M3 denormal, so
-  // the result is exactly zero - unconditionally, regardless of rounding
-  // mode or bias (unlike BF8, whose denormal range overlaps FP16's).
-  if (! aExp) return pack_float_hf8(aSign, 0, 0);
+  if (! (aExp | aSig)) return pack_float_hf8(aSign, 0, 0); // zero
 
-  int e_b = aExp;
-  int m_b = aSig + (bias >> 1);
-  if (m_b & 0xFC00) e_b++; // carry out of the 10-bit mantissa
-  m_b &= 0x3FF;
+  // An FP16 denormal has the same exponent as the smallest FP16 normal but no
+  // implicit one. It lies below the smallest E4M3 denormal, yet the bias can
+  // still carry it up to one, so it goes through the same path with the
+  // implicit one left out (matching Intel SDE).
+  int jbit = aExp ? 0x800 : 0;
+  int newexp = (aExp ? aExp : 1) - fp16_to_hf8_exp_rebias;
 
-  int newexp = e_b - fp16_to_hf8_exp_rebias;
   if (newexp >= 16) {
     return pack_float_hf8(aSign, 0xF, 0x7 - saturate_overflow);
   }
 
+  // The three bits HF8 keeps are aligned to [10:8] and the bias covers the
+  // eight bits below them, see convert_truncate_fp16_to_bf8_bias().
+  int e_o = newexp, m_b = aSig << 1;
+
   if (newexp <= 0) {
-    // Underflow into the E4M3 denormal range or all the way to zero. When
-    // the shift needed exceeds the width of the (J-bit + mantissa) field,
-    // the result is exactly zero regardless of how large bias is - an
-    // 8-bit bias term can never be large enough to rescue a value this
-    // far below the smallest denormal.
-    int signif = 0;
-    if ((fp16_to_hf8_exp_rebias - newexp) <= 11) {
-      int mant = m_b | 0x400;
-      signif = mant >> (fp16_to_hf8_exp_rebias - newexp);
-    }
-    return pack_float_hf8(aSign, 0, signif);
+    int shift = 1 - newexp;
+    e_o = 0;
+    m_b = (shift <= 12) ? ((jbit | m_b) >> shift) : 0;
   }
 
-  int signif = m_b >> 7;
-  if (saturate_overflow && newexp == 0xF && signif == 0x7)
+  m_b += bias;
+  e_o += (m_b >> 11); // carry out of the aligned mantissa
+
+  if (e_o >= 16) {
+    return pack_float_hf8(aSign, 0xF, 0x7 - saturate_overflow);
+  }
+
+  int signif = (m_b >> 8) & 0x7;
+  if (saturate_overflow && e_o == 0xF && signif == 0x7)
     signif = 0x6;
-  return pack_float_hf8(aSign, newexp, signif);
+
+  return pack_float_hf8(aSign, e_o & 0xF, signif);
 }
 
 // Convert half precision floating point number (fp16) to E4M3 HF8 number
