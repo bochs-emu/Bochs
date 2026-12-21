@@ -930,6 +930,101 @@ float_bf4 convert_hf8_to_bf4(float_hf8 a)
 }
 
 /*----------------------------------------------------------------------------
+ * UF8 (E5M3)
+ *----------------------------------------------------------------------------*/
+
+// Convert bfloat16 (BF16) number to unsigned E5M3 UF8 block scale value using
+// round-to-nearest-even (RNE). The sign of the input is dropped - E5M3 has no
+// sign bit. E5M3 has no Infinity encoding either: the all-ones pattern is the
+// single NaN sentinel, so an infinite input becomes the maximum normal for the
+// saturating forms and the NaN sentinel otherwise, and a valid input that
+// rounds all the way up to the sentinel is clamped to the maximum normal.
+float_uf8 convert_ne_bf16_to_uf8(bfloat16 a, bool saturate_overflow)
+{
+  int expA = bf16_exp(a);
+  int sigA = bf16_fraction(a);
+
+  if (expA == 0xFF) {
+    if (sigA) return BX_UF8_NAN; // NaN at input is propagated as the sentinel
+    return saturate_overflow ? BX_UF8_MAX : BX_UF8_NAN; // a is infinity
+  }
+
+  // Every BF16 zero or denormal lies below the smallest E5M3 denormal, so the
+  // result is exactly zero (unlike E8M0, E5M3 has a zero encoding).
+  if (! expA) return pack_float_uf8(0, 0);
+
+  int exp = expA - bf16_to_uf8_exp_rebias;
+
+  if (exp >= 32) {
+    return saturate_overflow ? BX_UF8_MAX : BX_UF8_NAN; // overflow
+  }
+
+  int signif, guard, sticky;
+
+  if (exp >= 1) {
+    // normal E5M3 result: keep the top 3 of BF16's 7 mantissa bits
+    signif = sigA >> 4;
+    guard  = (sigA >> 3) & 0x1;
+    sticky = (sigA & 0x7) != 0;
+  }
+  else if (exp >= -3) {
+    // denormal E5M3 result: shift the implicit one in and pin the exponent
+    int shift = 5 - exp; // 5..8
+    int mant_u = 0x80 | sigA;
+    signif = mant_u >> shift;
+    guard  = (mant_u >> (shift - 1)) & 0x1;
+    sticky = (mant_u & ((1 << (shift - 1)) - 1)) != 0;
+    exp = 0;
+  }
+  else {
+    return pack_float_uf8(0, 0); // underflow, too far below the denormal range
+  }
+
+  if (guard && (sticky || (signif & 0x1))) {
+    signif++;
+    if (signif >> 3) { // carry out of the 3-bit significand
+      signif = 0;
+      if (++exp >= 32)
+        return saturate_overflow ? BX_UF8_MAX : BX_UF8_NAN;
+    }
+  }
+
+  float_uf8 result = pack_float_uf8(exp & 0x1F, signif & 0x7);
+  if (result == BX_UF8_NAN && saturate_overflow)
+    return BX_UF8_MAX; // the sentinel is not a valid result of a finite input
+
+  return result;
+}
+
+// Convert unsigned E5M3 UF8 block scale value to single precision floating
+// point value (fp32). Denormal handling mirrors convert_hf8_to_fp32()'s
+// lzcnt-based renormalize - same 3-bit significand, only the bias differs.
+// Note: this one has no AVX10.3 consumer yet, the ACE v2 outer products use
+// it; the NaN result follows the positive-sign QNaN Indefinite that SDE was
+// measured to return for an E8M0 NaN scale (see cpu/avx/amx_top.cc).
+float32 convert_uf8_to_fp32(float_uf8 a)
+{
+  if (a == BX_UF8_NAN) return 0x7FC00000;
+
+  int exp  = uf8_exp(a);
+  int frac = uf8_signif(a);
+
+  int exp_norm = exp + (127 - BX_UF8_BIAS);
+
+  if (! exp) {
+    if (! frac) return 0; // exact zero (unlike E8M0, where 0x00 is 2^-127)
+
+    // convert denormal into a normal fp32 number
+    int lzcnt = (frac > 0x1) ? 1 : 2;
+        lzcnt = (frac > 0x3) ? 0 : lzcnt;
+    exp_norm -= lzcnt;
+    frac = (frac << (lzcnt + 1)) & 0x07;
+  }
+
+  return packToF32UI(0, exp_norm, frac << 20);
+}
+
+/*----------------------------------------------------------------------------
  * FP4/FP6 -> HF8 (the only FP8 target for these narrower formats)
  *----------------------------------------------------------------------------*/
 

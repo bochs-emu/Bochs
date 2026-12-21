@@ -2188,6 +2188,16 @@ static const Bit64u BxOpcodeGroup_EVEX_MAP5_11[] = {
   last_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W0 |                ATTR_MOD_MEM, BX_IA_EVEX_VMOVSH_WshVsh_Kmask)
 };
 
+static const Bit64u BxOpcodeGroup_EVEX_MAP5_16[] = {
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W1, BX_IA_EVEX_VCVTBF162UF8_Vf8HdqWph_Kmask),
+  last_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W1, BX_IA_EVEX_VCVT2BF162UF8_Vf8HdqWph_Kmask)
+};
+
+static const Bit64u BxOpcodeGroup_EVEX_MAP5_17[] = {
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W1, BX_IA_EVEX_VCVTBF162UF8S_Vf8HdqWph_Kmask),
+  last_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W1, BX_IA_EVEX_VCVT2BF162UF8S_Vf8HdqWph_Kmask)
+};
+
 static const Bit64u BxOpcodeGroup_EVEX_MAP5_18[] = {
   form_opcode(ATTR_SSE_NO_PREFIX | ATTR_VEX_W0, BX_IA_EVEX_VCVTBIASPH2HF8_Vf8HdqWph_Kmask),
   form_opcode(ATTR_SSE_NO_PREFIX | ATTR_VEX_W1, BX_IA_EVEX_VCVTBIASBF162HF8_Vf8HdqWph_Kmask),
@@ -3925,8 +3935,8 @@ const Bit64u *BxOpcodeTableEVEX[256*5 + (BX_SUPPORT_APX ? 512 : 0)] = {
   /* 13 */ BxOpcodeGroup_ERR,
   /* 14 */ BxOpcodeGroup_ERR,
   /* 15 */ BxOpcodeGroup_ERR,
-  /* 16 */ BxOpcodeGroup_ERR,
-  /* 17 */ BxOpcodeGroup_ERR,
+  /* 16 */ BxOpcodeGroup_EVEX_MAP5_16,
+  /* 17 */ BxOpcodeGroup_EVEX_MAP5_17,
   /* 18 */ BxOpcodeGroup_EVEX_MAP5_18,
   /* 19 */ BxOpcodeGroup_ERR,
   /* 1A */ BxOpcodeGroup_ERR,

@@ -1825,6 +1825,12 @@ bx_define_opcode(BX_IA_EVEX_VCVT2BF162HF8S_Vf8HdqWph_Kmask, "vcvt2bf162hf8s", "v
 bx_define_opcode(BX_IA_EVEX_VCVTBIASBF162HF8_Vf8HdqWph_Kmask, "vcvtbiasbf162hf8", "vcvtbiasbf162hf8", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVTBIASBF162HF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 bx_define_opcode(BX_IA_EVEX_VCVTBIASBF162HF8S_Vf8HdqWph_Kmask, "vcvtbiasbf162hf8s", "vcvtbiasbf162hf8s", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVTBIASBF162HF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 
+// BF16 -> UF8 (unsigned E5M3 block scale), RNE only
+bx_define_opcode(BX_IA_EVEX_VCVTBF162UF8_Vf8HdqWph_Kmask, "vcvtbf162uf8", "vcvtbf162uf8", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVTBF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVTBF162UF8S_Vf8HdqWph_Kmask, "vcvtbf162uf8s", "vcvtbf162uf8s", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVTBF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2BF162UF8_Vf8HdqWph_Kmask, "vcvt2bf162uf8", "vcvt2bf162uf8", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVT2BF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2BF162UF8S_Vf8HdqWph_Kmask, "vcvt2bf162uf8s", "vcvt2bf162uf8s", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVT2BF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+
 #if BX_SUPPORT_APX
 #include "ia_opcodes_evex_apx.def"
 #endif // BX_SUPPORT_APX
