@@ -2206,6 +2206,11 @@ static const Bit64u BxOpcodeGroup_EVEX_MAP5_1D[] = {
 
 static const Bit64u BxOpcodeGroup_EVEX_MAP5_1E[] = { last_opcode(ATTR_VEX_W0 | ATTR_SSE_PREFIX_F2, BX_IA_EVEX_VCVTHF82PH_VphWf8_Kmask) };
 
+static const Bit64u BxOpcodeGroup_EVEX_MAP5_1F[] = {
+  form_opcode(ATTR_VEX_W0 | ATTR_SSE_PREFIX_F2, BX_IA_EVEX_VCVTHF82BF16_VbhWf8_Kmask),
+  last_opcode(ATTR_VEX_W1 | ATTR_SSE_PREFIX_F2, BX_IA_EVEX_VCVTBF82BF16_VbhWf8_Kmask)
+};
+
 static const Bit64u BxOpcodeGroup_EVEX_MAP5_2A[] = {
   // EVEX.W1 is ignored outside of 64-bit mode
   form_opcode(ATTR_VEX_W1 | ATTR_MASK_K0 | ATTR_SSE_PREFIX_F3 | ATTR_IS64, BX_IA_EVEX_VCVTSI2SH_VshEq),
@@ -3917,7 +3922,7 @@ const Bit64u *BxOpcodeTableEVEX[256*5 + (BX_SUPPORT_APX ? 512 : 0)] = {
   /* 1C */ BxOpcodeGroup_ERR,
   /* 1D */ BxOpcodeGroup_EVEX_MAP5_1D,
   /* 1E */ BxOpcodeGroup_EVEX_MAP5_1E,
-  /* 1F */ BxOpcodeGroup_ERR,
+  /* 1F */ BxOpcodeGroup_EVEX_MAP5_1F,
   /* 20 */ BxOpcodeGroup_ERR,
   /* 21 */ BxOpcodeGroup_ERR,
   /* 22 */ BxOpcodeGroup_ERR,

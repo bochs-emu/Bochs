@@ -4155,6 +4155,9 @@ public: // for now...
   BX_SMF void VPMOVSSDB_WdqVdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VPMOVSSDB_MASK_WdqVdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VPMOVSSDB_MASK_WdqVdqM(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp8 to bf16 convert instructions
+  BX_SMF void VCVTF82BF16_VbhWf8R(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX

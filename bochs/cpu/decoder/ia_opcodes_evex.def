@@ -1803,6 +1803,12 @@ bx_define_opcode(BX_IA_EVEX_VPMOVSSDB_WdqVdq_Kmask, "vpmovssdb", "vpmovssdb", &B
 // AVX10 VPMLDSABFLYDQ: ML-DSA butterfly, no masking (EVEX.aaa must be 0), no broadcast
 bx_define_opcode(BX_IA_EVEX_VPMLDSABFLYDQ_VdqHdqWdqIb, "vpmldsabflydq", "vpmldsabflydq", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPMLDSABFLYDQ_VdqHdqWdqIbR, BX_ISA_AVX10_VPMLDSABFLYDQ, OP_Vdq, OP_Hdq, OP_mVdq, OP_Ib, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
 
+// AVX 10.3
+
+// FP8 -> BF16 (exact widen), source is half-width of dest, no broadcast
+bx_define_opcode(BX_IA_EVEX_VCVTHF82BF16_VbhWf8_Kmask, "vcvthf82bf16", "vcvthf82bf16", &BX_CPU_C::LOAD_Half_Vector, &BX_CPU_C::VCVTF82BF16_VbhWf8R, BX_ISA_AVX10_3, OP_Vph, OP_mVHV, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+bx_define_opcode(BX_IA_EVEX_VCVTBF82BF16_VbhWf8_Kmask, "vcvtbf82bf16", "vcvtbf82bf16", &BX_CPU_C::LOAD_Half_Vector, &BX_CPU_C::VCVTF82BF16_VbhWf8R, BX_ISA_AVX10_3, OP_Vph, OP_mVHV, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+
 #if BX_SUPPORT_APX
 #include "ia_opcodes_evex_apx.def"
 #endif // BX_SUPPORT_APX

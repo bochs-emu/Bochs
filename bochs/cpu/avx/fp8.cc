@@ -325,6 +325,16 @@ float32 convert_bf8_to_fp32(float_bf8 a)
   return packToF32UI(sign, e_o, m_o);
 }
 
+// Convert E5M2 BF8 number to bfloat16 (BF16) value.
+// BF16 is the upper half of FP32: same exponent field and the top 7 bits of the
+// significand, which is exactly where every BF8 encoding lands when widened to
+// FP32, so the FP32 conversion above can be reused for all encodings. NaN keeps
+// its payload, same as the FP8 to FP32 widening does.
+bfloat16 convert_bf8_to_bfloat16(float_bf8 a)
+{
+  return (bfloat16) (convert_bf8_to_fp32(a) >> 16);
+}
+
 // Convert packed FP8 E5M2 to FP6 E3M2, RNE rounding with saturation.
 float_bf6 convert_bf8_to_bf6(float_bf8 a)
 {
@@ -702,6 +712,13 @@ float32 convert_hf8_to_fp32(float_hf8 a)
   }
 
   return packToF32UI(sign, exp_norm, frac << 20);
+}
+
+// Convert E4M3 HF8 number to bfloat16 (BF16) value.
+// Reuses the FP32 conversion the same way convert_bf8_to_bfloat16() does.
+bfloat16 convert_hf8_to_bfloat16(float_hf8 a)
+{
+  return (bfloat16) (convert_hf8_to_fp32(a) >> 16);
 }
 
 // Convert packed FP8 E4M3 to FP6 E2M3, RNE rounding with saturation.

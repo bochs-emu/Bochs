@@ -81,6 +81,7 @@ AVX_OBJS = \
 	fp8.o \
 	avx10_2_cvt.o \
 	avx10_2_cvt_fp8.o \
+	avx10_3_cvt_bf16.o \
 	ace_cvt_ocp.o \
 	avx10_2_minmax.o \
 	avx10_2_bf16.o \
@@ -211,6 +212,20 @@ avx10_2_cvt.o: avx10_2_cvt.@CPP_SUFFIX@ ../../bochs.h ../../config.h ../../osdep
  ../softfloat3e/include/softfloat-extra.h \
  ../softfloat3e/include/internals.h
 avx10_2_cvt_fp8.o: avx10_2_cvt_fp8.@CPP_SUFFIX@ ../../bochs.h ../../config.h \
+ ../../osdep.h ../../logio.h ../../misc/bswap.h ../cpu.h \
+ ../decoder/decoder.h ../decoder/features.h \
+ ../../instrument/stubs/instrument.h ../i387.h \
+ ../softfloat3e/include/softfloat_types.h ../../config.h \
+ ../fpu/status_w.h ../fpu/control_w.h ../crregs.h ../descriptor.h \
+ ../decoder/instr.h ../lazy_flags.h ../tlb.h ../xmm.h ../vmx.h \
+ ../vmx_ctrls.h ../stack.h ../access.h ../softfloat3e/include/softfloat.h \
+ ../softfloat3e/include/softfloat_types.h \
+ ../softfloat3e/include/softfloat-extra.h \
+ ../softfloat3e/include/internals.h fp8.h \
+ ../softfloat3e/include/softfloat_types.h ../simd_int.h \
+ ../../cpu/decoder/ia_opcodes.h ../../cpu/decoder/ia_opcodes.def \
+ ../../cpu/decoder/ia_opcodes_evex.def
+avx10_3_cvt_bf16.o: avx10_3_cvt_bf16.@CPP_SUFFIX@ ../../bochs.h ../../config.h \
  ../../osdep.h ../../logio.h ../../misc/bswap.h ../cpu.h \
  ../decoder/decoder.h ../decoder/features.h \
  ../../instrument/stubs/instrument.h ../i387.h \

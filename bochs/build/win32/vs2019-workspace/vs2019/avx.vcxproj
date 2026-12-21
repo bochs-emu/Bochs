@@ -223,6 +223,7 @@
     <ClCompile Include="..\cpu\avx\avx10_2_bf16.cc" />
     <ClCompile Include="..\cpu\avx\avx10_2_cvt.cc" />
     <ClCompile Include="..\cpu\avx\avx10_2_cvt_fp8.cc" />
+    <ClCompile Include="..\cpu\avx\avx10_3_cvt_bf16.cc" />
     <ClCompile Include="..\cpu\avx\ace_cvt_ocp.cc" />
     <ClCompile Include="..\cpu\avx\avx10_2_minmax.cc" />
     <ClCompile Include="..\cpu\avx\avx10_2_misc.cc" />
