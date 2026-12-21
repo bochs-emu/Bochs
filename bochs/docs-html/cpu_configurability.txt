@@ -866,6 +866,16 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 
  Dependency: avx10_2, movrs
 
+- CPU Feature: avx10_3
+
+ Enables CPUID[0x00000024].subleaf[0].EBX[7:0] = 3 : AVX10 version 3.
+ Support AVX10.3 instructions (will #UD otherwise):
+   VCVT[B,H]F82BF16, VCVT[2,BIAS]BF162[B,H]F8[S], VCVT[2]BF162UF8[S],
+   VCVT[2,BIAS][PH,BF16]2BF4S, VCVT[2][PH,BF16]2[S,U]NS, VPINTERLEAVE[L,H][B,W].
+ Does not require ACE.
+
+ Dependency: avx10_2, avx10_v1_aux, avx10_v2_aux
+
 - CPU Feature: xapic (APIC on chip)
 
  Enables MSR_APICBASE register.
