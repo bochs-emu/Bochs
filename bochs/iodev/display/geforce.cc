@@ -2549,53 +2549,45 @@ void bx_geforce_c::pixel_operation(gf_channel* ch, Bit32u op,
 
 void bx_geforce_c::gdi_fillrect(gf_channel* ch, bool clipped)
 {
-  Bit16s clipx0;
-  Bit16s clipy0;
-  Bit16s clipx1;
-  Bit16s clipy1;
-  if (clipped) {
-    clipx0 = ch->gdi_clip_yx0 & 0xFFFF;
-    clipy0 = ch->gdi_clip_yx0 >> 16;
-    clipx1 = ch->gdi_clip_yx1 & 0xFFFF;
-    clipy1 = ch->gdi_clip_yx1 >> 16;
-  }
-  Bit16s dx;
-  Bit16s dy;
-  if (clipped) {
-    dx = ch->gdi_rect_yx0 & 0xFFFF;
-    dy = ch->gdi_rect_yx0 >> 16;
-    clipx0 -= dx;
-    clipy0 -= dy;
-    clipx1 -= dx;
-    clipy1 -= dy;
-  } else {
-    dx = ch->gdi_rect_xy >> 16;
-    dy = ch->gdi_rect_xy & 0xFFFF;
-  }
+  Bit16s x0;
+  Bit16s y0;
   Bit16u width;
   Bit16u height;
   if (clipped) {
-    width = (ch->gdi_rect_yx1 & 0xFFFF) - dx;
-    height = (ch->gdi_rect_yx1 >> 16) - dy;
+    Bit16s clip_x0 = ch->gdi_clip_yx0 & 0xFFFF;
+    Bit16s clip_y0 = ch->gdi_clip_yx0 >> 16;
+    Bit16s clip_x1 = ch->gdi_clip_yx1 & 0xFFFF;
+    Bit16s clip_y1 = ch->gdi_clip_yx1 >> 16;
+    Bit16s rect_x0 = ch->gdi_rect_yx0 & 0xFFFF;
+    Bit16s rect_y0 = ch->gdi_rect_yx0 >> 16;
+    Bit16s rect_x1 = ch->gdi_rect_yx1 & 0xFFFF;
+    Bit16s rect_y1 = ch->gdi_rect_yx1 >> 16;
+    x0 = clip_x0 > rect_x0 ? clip_x0 : rect_x0;
+    y0 = clip_y0 > rect_y0 ? clip_y0 : rect_y0;
+    Bit16s x1 = clip_x1 < rect_x1 ? clip_x1 : rect_x1;
+    Bit16s y1 = clip_y1 < rect_y1 ? clip_y1 : rect_y1;
+    if (x1 <= x0 || y1 <= y0)
+      return;
+    width = x1 - x0;
+    height = y1 - y0;
   } else {
+    x0 = ch->gdi_rect_xy >> 16;
+    y0 = ch->gdi_rect_xy & 0xFFFF;
     width = ch->gdi_rect_wh >> 16;
     height = ch->gdi_rect_wh & 0xFFFF;
   }
   Bit32u pitch = ch->s2d_pitch_dst;
   Bit32u srccolor = ch->gdi_rect_color;
-  Bit32u draw_offset = ch->s2d_ofs_dst +
-    dy * pitch + dx * ch->s2d_color_bytes;
+  Bit32u draw_offset = ch->s2d_ofs_dst + y0 * pitch + x0 * ch->s2d_color_bytes;
   Bit32u redraw_offset = dma_lin_lookup(ch->s2d_img_dst, draw_offset) -
     BX_GEFORCE_THIS disp_offset;
   for (Bit16u y = 0; y < height; y++) {
     for (Bit16u x = 0; x < width; x++) {
-      if (!clipped || (x >= clipx0 && x < clipx1 && y >= clipy0 && y < clipy1)) {
-        Bit32u dstcolor = get_pixel(ch->s2d_img_dst,
-          draw_offset, x, ch->s2d_color_bytes);
-        pixel_operation(ch, ch->gdi_operation,
-          &dstcolor, &srccolor, ch->s2d_color_bytes, dx + x, dy + y);
-        put_pixel(ch, draw_offset, x, dstcolor);
-      }
+      Bit32u dstcolor = get_pixel(ch->s2d_img_dst,
+        draw_offset, x, ch->s2d_color_bytes);
+      pixel_operation(ch, ch->gdi_operation,
+        &dstcolor, &srccolor, ch->s2d_color_bytes, x0 + x, y0 + y);
+      put_pixel(ch, draw_offset, x, dstcolor);
     }
     draw_offset += pitch;
   }
