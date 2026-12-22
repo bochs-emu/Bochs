@@ -659,7 +659,7 @@ bool bx_voodoo_base_c::update(void)
   if (s.model >= VOODOO_BANSHEE) {
     start = v->fbi.rgboffs[0];
     pitch = (v->banshee.io[io_vidDesktopOverlayStride] >> 16) & 0x7fff;
-#ifndef BANSHEE_TILED_FB
+#if !BANSHEE_TILED_FB
     if (v->banshee.overlay_tiled) {
       pitch *= 128;
     }
@@ -683,7 +683,7 @@ bool bx_voodoo_base_c::update(void)
     riWidth = iWidth;
   }
   if (v->banshee.overlay_tiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     pitch &= 0x7f;
     offset = start - v->fbi.lfb_base;
     x0 = offset & 0x7f;
@@ -741,7 +741,7 @@ bool bx_voodoo_base_c::update(void)
       for (yc=0, yti = 0; yc<iHeight; yc+=Y_TILESIZE, yti++) {
         for (xc=0, xti = 0; xc<iWidth; xc+=X_TILESIZE, xti++) {
           if (GET_TILE_UPDATED(xti, yti)) {
-#ifndef BANSHEE_TILED_FB
+#if !BANSHEE_TILED_FB
             if (v->banshee.half_mode) {
               if (v->banshee.double_width) {
                 vid_ptr = disp_ptr + ((yc >> 1) * pitch + xc);
@@ -771,7 +771,7 @@ bool bx_voodoo_base_c::update(void)
                     x = x0 + ((xc + c) << 1);
                     y = y0 + yc + r;
                   }
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
                   offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
                   offset = v->fbi.lfb_base + y * pitch + x;

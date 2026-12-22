@@ -82,6 +82,101 @@ static Bit8u dither2_lookup[256*16*2];
 Bit8u voodoo_log[1 << LOG_LOOKUP_BITS];
 
 
+#if BANSHEE_TILED_FB
+void banshee_update_tiled_origins(bool col, bool aux)
+{
+  Bit32u offset;
+
+  Bit32u pitch = v->fbi.rowpixels >> 6;
+  if (col && (v->fbi.rgboffs[1] >= v->fbi.lfb_base) && (pitch > 0)) {
+    offset = v->fbi.rgboffs[1] - v->fbi.lfb_base;
+    v->banshee.tiled_x0c = offset & 0x7f;
+    v->banshee.tiled_y0c = (offset >> 7) & 0x1f;
+    offset >>= 12;
+    v->banshee.tiled_x0c += ((offset % pitch) << 7);
+    v->banshee.tiled_y0c += ((offset / pitch) << 5);
+  }
+  if (aux && (v->fbi.auxoffs >= v->fbi.lfb_base) && (pitch > 0)) {
+    offset = v->fbi.auxoffs - v->fbi.lfb_base;
+    v->banshee.tiled_x0d = offset & 0x7f;
+    v->banshee.tiled_y0d = (offset >> 7) & 0x1f;
+    offset >>= 12;
+    v->banshee.tiled_x0d += ((offset % pitch) << 7);
+    v->banshee.tiled_y0d += ((offset / pitch) << 5);
+  }
+}
+#endif
+
+void voodoo_set_value(int x, int y, Bit16u* dest, Bit16u value, bool is_depth)
+{
+#if BANSHEE_TILED_FB
+  if (v->type >= VOODOO_BANSHEE) {
+    x <<= 1;
+    if (!is_depth) {
+      x += v->banshee.tiled_x0c;
+      y += v->banshee.tiled_y0c;
+    } else {
+      x += v->banshee.tiled_x0d;
+      y += v->banshee.tiled_y0d;
+    }
+    Bit32u pitch = v->fbi.rowpixels >> 6;
+    Bit32u offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
+    *((Bit16u*)&v->fbi.ram[offset & v->fbi.mask]) = value;
+  }
+  else
+#endif
+  {
+    if (dest) dest[x] = value;
+  }
+}
+
+void voodoo_set_value64(int x, int y, Bit16u* dest, Bit64u value, bool is_depth)
+{
+#if BANSHEE_TILED_FB
+  if (v->type >= VOODOO_BANSHEE) {
+    x <<= 1;
+    if (!is_depth) {
+      x += v->banshee.tiled_x0c;
+      y += v->banshee.tiled_y0c;
+    } else {
+      x += v->banshee.tiled_x0d;
+      y += v->banshee.tiled_y0d;
+    }
+    Bit32u pitch = v->fbi.rowpixels >> 6;
+    Bit32u offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
+    *((Bit64u*)&v->fbi.ram[offset & v->fbi.mask]) = value;
+  }
+  else
+#endif
+  {
+    if (dest) *((Bit64u*)&dest[x]) = value;
+  }
+}
+
+#if BANSHEE_TILED_FB
+Bit16u* banshee_get_tiled_vidptr(Bit32s y, bool is_depth)
+{
+  Bit32s x;
+
+  Bit32u pitch = v->fbi.rowpixels >> 6;
+  if (pitch > 0) {
+    if (!is_depth) {
+      x = v->banshee.tiled_x0c;
+      y += v->banshee.tiled_y0c;
+    } else {
+      if (v->fbi.auxoffs == (Bit32u) ~0)
+        return 0;
+      x = v->banshee.tiled_x0d;
+      y += v->banshee.tiled_y0d;
+    }
+    Bit32u offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
+    return (Bit16u*)&v->fbi.ram[offset & v->fbi.mask];
+  } else {
+    return NULL;
+  }
+}
+#endif
+
 /* number of pixels of row scry that are inside the frame buffer for a */
 /* 16-bit buffer starting at byte offset bufoffs (0 if the row is outside) */
 Bit32s buffer_row_pixels(voodoo_state *v, Bit32u bufoffs, Bit32s scry)
@@ -169,12 +264,21 @@ void raster_function(int tmus, void *destbase, Bit32s y, const poly_extent *exte
     return;
 
   /* get pointers to the target buffer and depth buffer */
-  dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
-  depth =
+#if BANSHEE_TILED_FB
+  if (v->type >= VOODOO_BANSHEE) {
+    dest = banshee_get_tiled_vidptr(scry, false);
+    depth = banshee_get_tiled_vidptr(scry, true);
+  }
+  else
+#endif
+  {
+    dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
+    depth =
       (v->fbi.auxoffs != (Bit32u) ~0) ?
           ((Bit16u *) (v->fbi.ram + v->fbi.auxoffs)
               + scry * v->fbi.rowpixels) :
           NULL;
+  }
 
   /* compute the starting parameters */
   dx = startx - (extra->ax >> 4);
@@ -981,11 +1085,11 @@ static void raster_fastfill(void *destbase, Bit32s y, const poly_extent *extent,
     if (stopx > maxx)
       stopx = maxx;
     for (x = startx; x < stopx && (x & 3) != 0; x++)
-      dest[x] = ditherow[x & 3];
+      voodoo_set_value(x, scry, dest, ditherow[x & 3], false);
     for ( ; x < (stopx & ~3); x += 4)
-      *(Bit64u *)&dest[x] = expanded;
+      voodoo_set_value64(x, scry, dest, expanded, false);
     for ( ; x < stopx; x++)
-      dest[x] = ditherow[x & 3];
+      voodoo_set_value(x, scry, dest, ditherow[x & 3], false);
     stats->pixels_out += stopx - startx;
   }
 
@@ -1000,11 +1104,11 @@ static void raster_fastfill(void *destbase, Bit32s y, const poly_extent *extent,
     if (stopx > maxx)
       stopx = maxx;
     for (x = startx; x < stopx && (x & 3) != 0; x++)
-      dest[x] = color;
+      voodoo_set_value(x, scry, dest, color, true);
     for ( ; x < (stopx & ~3); x += 4)
-      *(Bit64u *)&dest[x] = expanded;
+      voodoo_set_value64(x, scry, dest, expanded, true);
     for ( ; x < stopx; x++)
-      dest[x] = color;
+      voodoo_set_value(x, scry, dest, color, true);
   }
 }
 
@@ -2352,6 +2456,9 @@ void register_w(Bit32u offset, Bit32u data, bool log)
     case colBufferAddr: /* Banshee */
       if (v->type >= VOODOO_BANSHEE && (chips & 1)) {
         v->fbi.rgboffs[1] = data & v->fbi.mask & ~0x0f;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(true, false);
+#endif
       }
       break;
 
@@ -2362,12 +2469,18 @@ void register_w(Bit32u offset, Bit32u data, bool log)
           v->fbi.rowpixels = (data & 0x7f) << 6;
         else
           v->fbi.rowpixels = (data & 0x3fff) >> 1;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(true, true);
+#endif
       }
       break;
 
     case auxBufferAddr: /* Banshee */
       if (v->type >= VOODOO_BANSHEE && (chips & 1)) {
         v->fbi.auxoffs = data & v->fbi.mask & ~0x0f;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(false, true);
+#endif
       }
       break;
 
@@ -2529,7 +2642,7 @@ Bit32s texture_w(Bit32u offset, Bit32u data)
 /* LFB write, stride = log2 of the line length in bytes */
 Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
 {
-  Bit16u *dest, *depth;
+  Bit16u *destbase, *dest, *depth;
   Bit32u destmax, depthmax;
 
   int sr[2], sg[2], sb[2], sa[2], sw[2];
@@ -2742,13 +2855,13 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
   switch (destbuf)
   {
     case 0:     /* front buffer */
-      dest = (Bit16u *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
+      destbase = (Bit16u *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
       destmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.frontbuf]) / 2;
       v->fbi.video_changed = 1;
       break;
 
     case 1:     /* back buffer */
-      dest = (Bit16u *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
+      destbase = (Bit16u *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
       destmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.backbuf]) / 2;
       if (v->fbi.rgboffs[v->fbi.frontbuf] == v->fbi.rgboffs[v->fbi.backbuf])
         v->fbi.video_changed = 1;
@@ -2757,7 +2870,24 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
     default:    /* reserved */
       return 0;
   }
-  depth = (Bit16u *)(v->fbi.ram + v->fbi.auxoffs);
+
+  /* determine the screen Y */
+  scry = y;
+  if (LFBMODE_Y_ORIGIN(v->reg[lfbMode].u))
+    scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
+
+  /* get pointers to the target buffer and depth buffer */
+#if BANSHEE_TILED_FB
+  if (v->type >= VOODOO_BANSHEE) {
+    dest = banshee_get_tiled_vidptr(scry, false);
+    depth = banshee_get_tiled_vidptr(scry, true);
+  }
+  else
+#endif
+  {
+    dest = (Bit16u *) destbase + scry * v->fbi.rowpixels;
+    depth = (Bit16u *)(v->fbi.ram + v->fbi.auxoffs);
+  }
   depthmax = (v->fbi.mask + 1 - v->fbi.auxoffs) / 2;
 
   /* wait for any outstanding work to finish */
@@ -2772,13 +2902,8 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
 
     if (LOG_LFB) BX_DEBUG(("VOODOO.%d.LFB:write raw mode %X (%d,%d) = %08X & %08X", v->index, LFBMODE_WRITE_FORMAT(v->reg[lfbMode].u), x, y, data, mem_mask));
 
-    /* determine the screen Y */
-    scry = y;
-    if (LFBMODE_Y_ORIGIN(v->reg[lfbMode].u))
-      scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
-
     /* advance pointers to the proper row */
-    bufoffs = scry * v->fbi.rowpixels + x;
+    bufoffs = scry * v->fbi.rowpixels;
 
     /* compute dithering */
     COMPUTE_DITHER_POINTERS(v->reg[fbzMode].u, y);
@@ -2790,23 +2915,23 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
       if (mask & 0x0f)
       {
         /* write to the RGB buffer */
-        if ((mask & LFB_RGB_PRESENT) && bufoffs < destmax)
+        if ((mask & LFB_RGB_PRESENT) && (bufoffs + x) < destmax)
         {
           /* apply dithering and write to the screen */
           APPLY_DITHER(v->reg[fbzMode].u, x, dither_lookup, sr[pix], sg[pix], sb[pix]);
-          dest[bufoffs] = (sr[pix] << 11) | (sg[pix] << 5) | sb[pix];
+          dest[x] = (sr[pix] << 11) | (sg[pix] << 5) | sb[pix];
         }
 
         /* make sure we have an aux buffer to write to */
-        if (depth && bufoffs < depthmax)
+        if (depth && (bufoffs + x) < depthmax)
         {
           /* write to the alpha buffer */
           if ((mask & LFB_ALPHA_PRESENT) && FBZMODE_ENABLE_ALPHA_PLANES(v->reg[fbzMode].u))
-            depth[bufoffs] = sa[pix];
+            depth[x] = sa[pix];
 
           /* write to the depth buffer */
           if ((mask & (LFB_DEPTH_PRESENT | LFB_DEPTH_PRESENT_MSW)) && !FBZMODE_ENABLE_ALPHA_PLANES(v->reg[fbzMode].u))
-            depth[bufoffs] = sw[pix];
+            depth[x] = sw[pix];
         }
 
         /* track pixel writes to the frame buffer regardless of mask */
@@ -2814,7 +2939,6 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
       }
 
       /* advance our pointers */
-      bufoffs++;
       x++;
       mask >>= 4;
     }
@@ -2825,16 +2949,6 @@ Bit32u lfb_w_stride(Bit32u offset, Bit32u data, Bit32u mem_mask, Bit8u stride)
     DECLARE_DITHER_POINTERS;
 
     if (LOG_LFB) BX_DEBUG(("VOODOO.%d.LFB:write pipelined mode %X (%d,%d) = %08X & %08X", v->index, LFBMODE_WRITE_FORMAT(v->reg[lfbMode].u), x, y, data, mem_mask));
-
-    /* determine the screen Y */
-    scry = y;
-    if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u))
-      scry = (v->fbi.yorigin - y) & v->fbi.clip_mask;
-
-    /* advance pointers to the proper row */
-    dest += scry * v->fbi.rowpixels;
-    if (depth)
-      depth += scry * v->fbi.rowpixels;
 
     /* compute dithering */
     COMPUTE_DITHER_POINTERS(v->reg[fbzMode].u, y);
@@ -3656,8 +3770,12 @@ void register_w_common(Bit32u offset, Bit32u data)
         BX_LOCK(cmdfifo_mutex);
         v->fbi.cmdfifo[0].amin = data;
         BX_UNLOCK(cmdfifo_mutex);
-      } else if (v->type >= VOODOO_BANSHEE && (chips & 1))
+      } else if (v->type >= VOODOO_BANSHEE && (chips & 1)) {
         v->fbi.rgboffs[1] = data & v->fbi.mask & ~0x0f;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(true, false);
+#endif
+      }
       break;
 
     case cmdFifoAMax:
@@ -3671,6 +3789,9 @@ void register_w_common(Bit32u offset, Bit32u data)
           v->fbi.rowpixels = (data & 0x7f) << 6;
         else
           v->fbi.rowpixels = (data & 0x3fff) >> 1;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(true, true);
+#endif
       }
       break;
 
@@ -3683,6 +3804,9 @@ void register_w_common(Bit32u offset, Bit32u data)
         BX_UNLOCK(cmdfifo_mutex);
       } else if (v->type >= VOODOO_BANSHEE && (chips & 1)) {
         v->fbi.auxoffs = data & v->fbi.mask & ~0x0f;
+#if BANSHEE_TILED_FB
+        banshee_update_tiled_origins(true, true);
+#endif
       }
       break;
 

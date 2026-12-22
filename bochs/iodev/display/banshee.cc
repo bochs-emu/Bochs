@@ -123,6 +123,9 @@ do { \
 extern voodoo_state *v;
 extern BX_MUTEX(cmdfifo_mutex);
 extern BX_MUTEX(render_mutex);
+#if BANSHEE_TILED_FB
+void banshee_update_tiled_origins(bool col, bool aux);
+#endif
 Bit32u register_r(Bit32u offset);
 void register_w(Bit32u offset, Bit32u data, bool log);
 void register_w_common(Bit32u offset, Bit32u data);
@@ -286,6 +289,12 @@ void bx_banshee_c::register_state(void)
   BXRS_PARAM_BOOL(banshee, dac_8bit, v->banshee.dac_8bit);
   BXRS_PARAM_BOOL(banshee, desktop_tiled, v->banshee.desktop_tiled);
   BXRS_PARAM_BOOL(banshee, overlay_tiled, v->banshee.overlay_tiled);
+  BXRS_PARAM_BOOL(banshee, col_tiled, v->banshee.col_tiled);
+  BXRS_PARAM_BOOL(banshee, aux_tiled, v->banshee.aux_tiled);
+  new bx_shadow_num_c(banshee, "tiled_x0c", &v->banshee.tiled_x0c, BASE_DEC);
+  new bx_shadow_num_c(banshee, "tiled_y0c", &v->banshee.tiled_y0c, BASE_DEC);
+  new bx_shadow_num_c(banshee, "tiled_x0d", &v->banshee.tiled_x0d, BASE_DEC);
+  new bx_shadow_num_c(banshee, "tiled_y0d", &v->banshee.tiled_y0d, BASE_DEC);
   BXRS_PARAM_BOOL(banshee, hwcursor_enabled, v->banshee.hwcursor.enabled);
   BXRS_PARAM_BOOL(banshee, hwcursor_mode, v->banshee.hwcursor.mode);
   new bx_shadow_num_c(banshee, "hwcursor_addr", &v->banshee.hwcursor.addr, BASE_HEX);
@@ -428,7 +437,7 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
   // format of the surface below the cursor (desktop or 3D overlay)
   Bit8u cbpp;
   bool ctiled;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
   Bit32u offset;
   Bit16u x0, y0, x1, y1;
 #endif
@@ -466,7 +475,7 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
     start &= v->fbi.mask;
     Bit8u *disp_ptr = &v->fbi.ram[start];
     if (ctiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       pitch &= 0x7f;
       offset = start - v->fbi.lfb_base;
       x0 = offset & 0x7f;
@@ -557,7 +566,7 @@ void bx_banshee_c::draw_hwcursor(unsigned xc, unsigned yc, bx_svga_tileinfo_t *i
               }
               break;
             case 16:
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
               if (ctiled) {
                 if (v->banshee.half_mode) {
                   y1 = y0 + (y >> 1);
@@ -751,7 +760,7 @@ bool bx_banshee_c::update(void)
   Bit8u *tile_ptr, *tile_ptr2;
   Bit8u bpp;
   Bit16u index;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
   Bit32u offset;
   Bit16u x0 = 0, y0 = 0, x, y;
 #endif
@@ -767,7 +776,7 @@ bool bx_banshee_c::update(void)
     bpp = v->banshee.disp_bpp;
     start = v->banshee.io[io_vidDesktopStartAddr];
     pitch = v->banshee.io[io_vidDesktopOverlayStride] & 0x7fff;
-#ifndef BANSHEE_TILED_FB
+#if !BANSHEE_TILED_FB
     // tiled stride: 7-bit number of tiles (128 bytes wide)
     if (v->banshee.desktop_tiled) {
       pitch = (pitch & 0x7f) << 7;
@@ -776,7 +785,7 @@ bool bx_banshee_c::update(void)
     if (v->banshee.overlay.enabled) {
       v->banshee.overlay.start = v->reg[leftOverlayBuf].u;
       v->banshee.overlay.pitch = (v->banshee.io[io_vidDesktopOverlayStride] >> 16) & 0x7fff;
-#ifndef BANSHEE_TILED_FB
+#if !BANSHEE_TILED_FB
       if (v->banshee.overlay_tiled) {
         v->banshee.overlay.pitch = (v->banshee.overlay.pitch & 0x7f) << 7;
       }
@@ -796,7 +805,7 @@ bool bx_banshee_c::update(void)
       riWidth = iWidth;
     }
     start &= v->fbi.mask;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     if (v->banshee.desktop_tiled) {
       pitch &= 0x7f;
       offset = start - v->fbi.lfb_base;
@@ -823,7 +832,7 @@ bool bx_banshee_c::update(void)
             vid_ptr2  = vid_ptr;
             tile_ptr2 = tile_ptr;
             for (xc = 0; xc < iWidth; xc++) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
               if (v->banshee.desktop_tiled) {
                 x = x0 + (xc << 1);
                 y = y0 + yc;
@@ -975,7 +984,7 @@ bool bx_banshee_c::update(void)
                     vid_ptr2  = vid_ptr;
                     tile_ptr2 = tile_ptr;
                     for (c=0; c<w; c++) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
                       if (v->banshee.desktop_tiled) {
                         if (v->banshee.half_mode) {
                           y = y0 + ((yc + r) >> 1);
@@ -1319,6 +1328,9 @@ void bx_banshee_c::write(Bit32u address, Bit32u value, unsigned io_len)
       v->banshee.io[reg] = value;
       v->fbi.lfb_base = (value & 0x1fff) << 12;
       v->fbi.lfb_stride = ((value >> 13) & 7) + 10;
+#if BANSHEE_TILED_FB
+      banshee_update_tiled_origins(true, true);
+#endif
       break;
 
     case io_miscInit0:
@@ -1647,7 +1659,7 @@ void bx_banshee_c::mem_read(bx_phy_address addr, unsigned len, void *data)
       offset &= 0x1ffffff;
       x = (offset << 0) & ((1 << v->fbi.lfb_stride) - 1);
       y = (offset >> v->fbi.lfb_stride);
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
       pitch = (pitch & 0x7f) << 7;
@@ -1791,7 +1803,7 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
     pitch = v->banshee.io[io_vidDesktopOverlayStride] & 0x7fff;
   }
   unsigned i, w, x, y;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
   bool tiled_xy = false;
 #endif
 
@@ -1800,7 +1812,7 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
     offset &= 0x1ffffff;
     x = (offset << 0) & ((1 << v->fbi.lfb_stride) - 1);
     y = (offset >> v->fbi.lfb_stride);
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     tiled_xy = true;
     offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
 #else
@@ -1828,7 +1840,7 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
     if ((v->banshee.io[io_vidProcCfg] & 0x181) == 0x101) {
       v->fbi.video_changed = 1;
     } else {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (tiled_xy) {
         x /= (v->banshee.disp_bpp >> 3);
         w = len / (v->banshee.disp_bpp >> 3);
@@ -2083,7 +2095,7 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       BLT.dst_base = BLT.reg[reg] & v->fbi.mask;
       BLT.dst_tiled = BLT.reg[reg] >> 31;
       if (BLT.dst_tiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         BLT.dst_pitch = (BLT.reg[blt_dstFormat] & 0x7f);
 #else
         BLT.dst_pitch = (BLT.reg[blt_dstFormat] & 0x7f) << 7;
@@ -2100,7 +2112,7 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
         BLT.dst_fmt = 5;
       }
       if (BLT.dst_tiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         BLT.dst_pitch = (BLT.reg[reg] & 0x7f);
 #else
         BLT.dst_pitch = (BLT.reg[reg] & 0x7f) << 7;
@@ -2113,7 +2125,7 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       BLT.src_base = BLT.reg[reg] & v->fbi.mask;
       BLT.src_tiled = BLT.reg[reg] >> 31;
       if (BLT.src_tiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         BLT.src_pitch = (BLT.reg[blt_srcFormat] & 0x7f);
 #else
         BLT.src_pitch = (BLT.reg[blt_srcFormat] & 0x7f) << 7;
@@ -2126,7 +2138,7 @@ void bx_banshee_c::blt_reg_write_locked(Bit8u reg, Bit32u value)
       BLT.src_fmt = (BLT.reg[reg] >> 16) & 0x0f;
       BLT.src_swizzle = (BLT.reg[reg] >> 20) & 0x03;
       if (BLT.src_tiled) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         BLT.src_pitch = (BLT.reg[reg] & 0x7f);
 #else
         BLT.src_pitch = (BLT.reg[reg] & 0x7f) << 7;
@@ -2552,7 +2564,7 @@ void bx_banshee_c::blt_complete()
   bool yinc = (cmd >> 11) & 1;
   int x, y, w, h;
 
-#ifndef BANSHEE_TILED_FB
+#if !BANSHEE_TILED_FB
   if ((v->banshee.io[io_vidProcCfg] & 0x181) == 0x101) {
     if (v->banshee.overlay_tiled) {
       vpitch = (vpitch & 0x7f) << 7;
@@ -2832,7 +2844,7 @@ Bit32u bx_banshee_c::blt_yuv_conversion(Bit8u *ptr, int xc, int yc,
   return value;
 }
 
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
 Bit8u* bx_banshee_c::blt_calc_tiled_vidptr(int x, int y, Bit32u base, Bit32u pitch)
 {
   x <<= 1;
@@ -2871,7 +2883,7 @@ void bx_banshee_c::blt_rectangle_fill()
   for (y = dy; y < (dy + h); y++) {
     dst_ptr1 = dst_ptr;
     for (x = dx; x < (dx + w); x++) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
         dst_ptr1 = blt_calc_tiled_vidptr(x, y, dbase, dpitch);
       }
@@ -2935,7 +2947,7 @@ void bx_banshee_c::blt_pattern_fill_mono()
         color = &BLT.bgcolor[0];
       }
       if ((set) || !BLT.transp) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
         }
@@ -2990,7 +3002,7 @@ void bx_banshee_c::blt_pattern_fill_color()
     }
     for (x = dx; x < (dx + w); x++) {
       pat_ptr2 = pat_ptr1 + ((x + BLT.patsx) & 7) * dpxsize;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
         dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
       }
@@ -3084,7 +3096,7 @@ void bx_banshee_c::blt_screen_to_screen()
   if ((BLT.src_fmt == 0) && (pxpack == 1)) {
     src_ptr += (sy * abs(spitch) + sx / 8);
     nrows = h;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     y = 0;
 #endif
     do {
@@ -3092,7 +3104,7 @@ void bx_banshee_c::blt_screen_to_screen()
       dst_ptr1 = dst_ptr;
       smask = 0x80 >> (sx & 7);
       ncols = w;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       x = 0;
 #endif
       do {
@@ -3103,7 +3115,7 @@ void bx_banshee_c::blt_screen_to_screen()
           color = &BLT.bgcolor[0];
         }
         if (set || !BLT.transp) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
           if (BLT.dst_tiled) {
             dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, BLT.dst_base, abs(dpitch));
           }
@@ -3119,7 +3131,7 @@ void bx_banshee_c::blt_screen_to_screen()
           smask = 0x80;
         }
         dst_ptr1 += dpxsize;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.x_dir) {
           x--;
         } else {
@@ -3129,7 +3141,7 @@ void bx_banshee_c::blt_screen_to_screen()
       } while (--ncols);
       src_ptr += spitch;
       dst_ptr += dpitch;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.y_dir) {
         y--;
       } else {
@@ -3140,24 +3152,24 @@ void bx_banshee_c::blt_screen_to_screen()
   } else if (colorkey_en > 0) {
     src_ptr += (sy * abs(spitch) + sx * spxsize);
     nrows = h;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     y = 0;
 #endif
     do {
       src_ptr1 = src_ptr;
       dst_ptr1 = dst_ptr;
       ncols = w;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       x = 0;
 #endif
       do {
-#ifdef BANSHEE_TILED_FB
-      if (BLT.src_tiled) {
-        src_ptr1 = blt_calc_tiled_vidptr(sx + x, sy + y, BLT.src_base, abs(spitch));
-      }
-      if (BLT.dst_tiled) {
-        dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, BLT.dst_base, abs(dpitch));
-      }
+#if BANSHEE_TILED_FB
+        if (BLT.src_tiled) {
+          src_ptr1 = blt_calc_tiled_vidptr(sx + x, sy + y, BLT.src_base, abs(spitch));
+        }
+        if (BLT.dst_tiled) {
+          dst_ptr1 = blt_calc_tiled_vidptr(dx + x, dy + y, BLT.dst_base, abs(dpitch));
+        }
 #endif
         if (colorkey_en & 1) {
           rop = blt_colorkey_check(src_ptr1, abs(dpxsize), 0);
@@ -3168,7 +3180,7 @@ void bx_banshee_c::blt_screen_to_screen()
         BLT.rop_fn[rop](dst_ptr1 + bkw_adj, src_ptr1 + bkw_adj, dpitch, spitch, abs(dpxsize), 1);
         src_ptr1 += dpxsize;
         dst_ptr1 += dpxsize;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.x_dir) {
           x--;
         } else {
@@ -3178,7 +3190,7 @@ void bx_banshee_c::blt_screen_to_screen()
       } while (--ncols);
       src_ptr += spitch;
       dst_ptr += dpitch;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.y_dir) {
         y--;
       } else {
@@ -3227,7 +3239,7 @@ void bx_banshee_c::blt_screen_to_screen()
         y++;
       }
     } while (--nrows);
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
   } else if (BLT.src_tiled || BLT.dst_tiled) {
     src_ptr += (sy * abs(spitch) + sx * spxsize);
     y = 0;
@@ -3281,12 +3293,12 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
   bool patrow0 = (BLT.reg[blt_commandExtra] & 0x08) > 0;
   Bit8u colorkey_en = BLT.reg[blt_commandExtra] & 3;
   Bit8u *patcolor;
-  int ncols, nrows, dx, dy, x, sx, sy, w, h, px, py;
+  int ncols, nrows, dx, dy, sx, sy, w, h, px, py;
   Bit8u pmask = 0, rop = 0, patline;
   bool set;
   Bit64s src_start, dst_start;
-#ifdef BANSHEE_TILED_FB
-  int y;
+#if BANSHEE_TILED_FB
+  int x, y;
 #endif
 
   sx = BLT.src_x;
@@ -3322,7 +3334,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     return;
   }
   BX_LOCK(render_mutex);
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
   y = 0;
 #endif
   // the pattern is aligned to the destination pixel coordinates
@@ -3341,11 +3353,13 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     } else {
       pat_ptr1 = pat_ptr;
     }
+#if BANSHEE_TILED_FB
     x = 0;
+#endif
     px = dx;
     ncols = w;
     do {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.src_tiled) {
         src_ptr1 = blt_calc_tiled_vidptr(sx + x, sy + y, BLT.src_base, abs(spitch));
       }
@@ -3380,7 +3394,9 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
       }
       src_ptr1 += dpxsize;
       dst_ptr1 += dpxsize;
+#if BANSHEE_TILED_FB
       x++;
+#endif
       if (BLT.x_dir) {
         px--;
       } else {
@@ -3394,7 +3410,7 @@ void bx_banshee_c::blt_screen_to_screen_pattern()
     } else {
       py++;
     }
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
     if (BLT.y_dir) {
       y--;
     } else {
@@ -3479,7 +3495,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
         if (yuv_src) {
           src_val = blt_yuv_conversion(src_ptr, x3, y3, spitch, BLT.src_fmt, dpxsize);
           src_ptr1 = (Bit8u*)&src_val;
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         } else if (BLT.src_tiled) {
           src_ptr1 = blt_calc_tiled_vidptr(BLT.src_x + x3, BLT.src_y + y3 * stepy, BLT.src_base, abs(spitch));
 #endif
@@ -3489,7 +3505,7 @@ void bx_banshee_c::blt_screen_to_screen_stretch()
         if (colorkey_en & 1) {
           rop = blt_colorkey_check(src_ptr1, dpxsize, 0);
         }
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dst_ptr1 = blt_calc_tiled_vidptr(dx, dy, BLT.dst_base, abs(dpitch));
         }
@@ -3558,7 +3574,7 @@ void bx_banshee_c::blt_host_to_screen()
     dst_ptr1 = dst_ptr;
     for (x = BLT.dst_x; x < (BLT.dst_x + w); x++) {
       if (blt_clip_check(x, y) && blt_ptr_valid(dst_ptr1, dpxsize)) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
         }
@@ -3709,7 +3725,7 @@ void bx_banshee_c::blt_host_to_screen_pattern()
     dst_ptr1 = dst_ptr;
     for (dx = BLT.dst_x; dx < (BLT.dst_x + w); dx++) {
       if (blt_clip_check(dx, dy) && blt_ptr_valid(dst_ptr1, dpxsize)) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dst_ptr1 = blt_calc_tiled_vidptr(dx, dy, BLT.dst_base, dpitch);
         }
@@ -3842,7 +3858,7 @@ void bx_banshee_c::blt_host_to_screen_stretch()
         if (colorkey_en & 1) {
           rop = blt_colorkey_check(src_ptr1, dpxsize, 0);
         }
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
         if (BLT.dst_tiled) {
           dst_ptr1 = blt_calc_tiled_vidptr(dx, dy, BLT.dst_base, abs(dpitch));
         }
@@ -3931,7 +3947,7 @@ void bx_banshee_c::blt_line(bool pline)
   for (i = 0; i < (numpixels - 1); i++) {
     if (blt_clip_check(x, y) &&
         blt_ptr_valid(dst_ptr + y * dpitch + x * dpxsize, dpxsize)) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
       if (BLT.dst_tiled) {
         dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
       } else
@@ -4098,7 +4114,7 @@ void bx_banshee_c::blt_polygon_fill(bool force)
       dst_ptr1 = dst_ptr + y * dpitch + x0 * dpxsize;
       for (x = x0; x < x1; x++) {
         if (blt_clip_check(x, y) && blt_ptr_valid(dst_ptr1, dpxsize)) {
-#ifdef BANSHEE_TILED_FB
+#if BANSHEE_TILED_FB
           if (BLT.dst_tiled) {
             dst_ptr1 = blt_calc_tiled_vidptr(x, y, BLT.dst_base, dpitch);
           }

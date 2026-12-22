@@ -1683,6 +1683,10 @@ struct _banshee_info
   bool overlay_tiled;
   bool col_tiled;
   bool aux_tiled;
+  Bit32u tiled_x0c;
+  Bit32u tiled_y0c;
+  Bit32u tiled_x0d;
+  Bit32u tiled_y0d;
   struct {
     bool enabled;
     bool mode;
@@ -2509,10 +2513,10 @@ do                                                                              
 {                                                                                \
   if (ALPHAMODE_ALPHABLEND(ALPHAMODE))                                           \
   {                                                                              \
-    int dpix = dest[XX];                                                         \
+    int dpix = dest[xoffs];                                                      \
     int dr, dg, db;                                                              \
     EXTRACT_565_TO_888(dpix, dr, dg, db);                                        \
-    int da = FBZMODE_ENABLE_ALPHA_PLANES(FBZMODE) ? depth[XX] : 0xff;            \
+    int da = FBZMODE_ENABLE_ALPHA_PLANES(FBZMODE) ? depth[xoffs] : 0xff;         \
     int sr = (RR);                                                               \
     int sg = (GG);                                                               \
     int sb = (BB);                                                               \
@@ -3149,11 +3153,17 @@ while (0)
 #define PIXEL_PIPELINE_BEGIN(VV, STATS, XX, YY, FBZCOLORPATH, FBZMODE, ITERZ, ITERW)  \
 do                                                                               \
 {                                                                                \
-  Bit32s depthval, wfloat;                                                       \
+  Bit32s depthval, wfloat, xoffs;                                                \
   Bit32s prefogr, prefogg, prefogb;                                              \
   Bit32s r, g, b, a;                                                             \
                                                                                  \
   (STATS)->pixels_in++;                                                          \
+                                                                                 \
+  if ((VV)->type >= VOODOO_BANSHEE && BANSHEE_TILED_FB) {                                            \
+    xoffs = (XX & 0x3f) + ((XX >> 6) * 64 * 32);                                 \
+  } else {                                                                       \
+    xoffs = XX;                                                                  \
+  }                                                                              \
                                                                                  \
   /* apply clipping */                                                           \
   /* note that for perf reasons, we assume the caller has done clipping */       \
@@ -3250,7 +3260,7 @@ do                                                                              
         goto skipdrawdepth;                                                      \
                                                                                  \
       case 1:   /* depthOP = less than */                                        \
-        if (depthsource >= depth[XX])                                            \
+        if (depthsource >= depth[xoffs])                                         \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3258,7 +3268,7 @@ do                                                                              
         break;                                                                   \
                                                                                  \
       case 2:   /* depthOP = equal */                                            \
-        if (depthsource != depth[XX])                                            \
+        if (depthsource != depth[xoffs])                                         \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3266,7 +3276,7 @@ do                                                                              
         break;                                                                   \
                                                                                  \
       case 3:   /* depthOP = less than or equal */                               \
-        if (depthsource > depth[XX])                                             \
+        if (depthsource > depth[xoffs])                                          \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3274,7 +3284,7 @@ do                                                                              
         break;                                                                   \
                                                                                  \
       case 4:   /* depthOP = greater than */                                     \
-        if (depthsource <= depth[XX])                                            \
+        if (depthsource <= depth[xoffs])                                         \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3282,7 +3292,7 @@ do                                                                              
         break;                                                                   \
                                                                                  \
       case 5:   /* depthOP = not equal */                                        \
-        if (depthsource == depth[XX])                                            \
+        if (depthsource == depth[xoffs])                                         \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3290,7 +3300,7 @@ do                                                                              
         break;                                                                   \
                                                                                  \
       case 6:   /* depthOP = greater than or equal */                            \
-        if (depthsource < depth[XX])                                             \
+        if (depthsource < depth[xoffs])                                          \
         {                                                                        \
           (STATS)->zfunc_fail++;                                                 \
           goto skipdrawdepth;                                                    \
@@ -3323,16 +3333,16 @@ do                                                                              
   {                                                                              \
     /* apply dithering */                                                        \
     APPLY_DITHER(FBZMODE, XX, DITHER_LOOKUP, r, g, b);                           \
-    dest[XX] = (r << 11) | (g << 5) | b;                                         \
+    dest[xoffs] = (r << 11) | (g << 5) | b;                                      \
   }                                                                              \
                                                                                  \
   /* write to aux buffer */                                                      \
   if (depth && FBZMODE_AUX_BUFFER_MASK(FBZMODE))                                 \
   {                                                                              \
     if (FBZMODE_ENABLE_ALPHA_PLANES(FBZMODE) == 0)                               \
-      depth[XX] = depthval;                                                      \
+      depth[xoffs] = depthval;                                                   \
     else                                                                         \
-      depth[XX] = a;                                                             \
+      depth[xoffs] = a;                                                          \
   }                                                                              \
                                                                                  \
   /* track pixel writes to the frame buffer regardless of mask */                \
