@@ -56,6 +56,7 @@ Changes after Bochs 3.1:
 + AVX512_FP16: FP16 instructions must ignore MXCSR.DAZ for FP16 inputs and MXCSR.FUZ for FP16 outputs (matching Intel SDE)
 + AVX10.2: Fixed inverted saturation in VCVT2PH2BF8/VCVT2PH2BF8S and VCVT2PH2HF8/VCVT2PH2HF8S instructions (the non-saturating forms saturated and the saturating forms did not)
 + AVX10.2: VCVT2PH2BF8/VCVT2PH2BF8S and VCVT2PH2HF8/VCVT2PH2HF8S left the upper 32 byte elements of a 512-bit destination unmodified, the writemask was tracked in a 32-bit variable which shifted out after the first 32 elements
+- AVX10.2: VCVTPS2IBS/VCVTPS2IUBS and VCVTBF162IBS/VCVTBF162IUBS must convert NaN to zero (the NaN was saturated like an infinity)
 - AVX10.2: VCVT2PS2PHX must update MXCSR flags (as if all exceptions are masked, without generating #XM) and flush FP16 denormal outputs when MXCSR.FUZ=1 regardless of MXCSR.UM (matching Intel SDE)
 - SM3: VSM3MSG1/VSM3MSG2/VSM3RNDS2 must not require 16-byte alignment for memory operand (VEX encoded, Type 4 exception class)
 + AVX512_BF16: Fixed VCVTNE2PS2BF16 instruction taking upper half of the result from wrong elements of the first source
