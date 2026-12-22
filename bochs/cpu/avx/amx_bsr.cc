@@ -63,7 +63,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::BSRMOV_WdqBsrM(bxInstruction_c *i)
 {
   Bit64u eaddr = BX_CPU_RESOLVE_ADDR_64(i);
 
-  write_virtual_zmmword(i->seg(), get_laddr64(i->seg(), eaddr), &BX_CPU_THIS_PTR amx->scaledata.scale[i->getIaOpcode() == BX_IA_EVEX_BSRMOVH_WdqBsr]);
+  write_linear_zmmword(i->seg(), get_laddr64(i->seg(), eaddr), &BX_CPU_THIS_PTR amx->scaledata.scale[i->getIaOpcode() == BX_IA_EVEX_BSRMOVH_WdqBsr]);
 
   BX_NEXT_INSTR(i);
 }
