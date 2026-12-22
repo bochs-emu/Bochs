@@ -999,9 +999,9 @@ float_uf8 convert_ne_bf16_to_uf8(bfloat16 a, bool saturate_overflow)
 // Convert unsigned E5M3 UF8 block scale value to single precision floating
 // point value (fp32). Denormal handling mirrors convert_hf8_to_fp32()'s
 // lzcnt-based renormalize - same 3-bit significand, only the bias differs.
-// Note: this one has no AVX10.3 consumer yet, the ACE v2 outer products use
-// it; the NaN result follows the positive-sign QNaN Indefinite that SDE was
-// measured to return for an E8M0 NaN scale (see cpu/avx/amx_top.cc).
+// The NaN encoding converts to the positive-sign QNaN Indefinite.
+// Has no caller, enable it together with the first one.
+#if 0
 float32 convert_uf8_to_fp32(float_uf8 a)
 {
   if (a == BX_UF8_NAN) return 0x7FC00000;
@@ -1022,6 +1022,160 @@ float32 convert_uf8_to_fp32(float_uf8 a)
   }
 
   return packToF32UI(0, exp_norm, frac << 20);
+}
+#endif
+
+/*----------------------------------------------------------------------------
+ * BF4 (E2M1)
+ *----------------------------------------------------------------------------*/
+
+// The eight positive FP4 E2M1 magnitudes are 0, 0.5, 1, 1.5, 2, 3, 4 and 6, and
+// the index of a magnitude in that list is its own (exp << 1) | signif encoding.
+// Rounding picks the nearest magnitude, a tie going to the even index, which is
+// the same as a tie going to the even significand. Because the input magnitude
+// compares monotonically as an unsigned integer, the search over the list is a
+// walk over the seven midpoints between neighbours: 0.25, 0.75, 1.25, 1.75,
+// 2.5, 3.5 and 5.0. Every midpoint is exactly representable in both FP16 and
+// BF16, so the comparison needs no rounding of its own and the tie rule is just
+// the choice of <= or < at each midpoint: the even side of the pair owns it.
+static const Bit16u bf4_midpoints_fp16[7] = { 0x3400, 0x3A00, 0x3D00, 0x3F00, 0x4100, 0x4300, 0x4500 };
+static const Bit16u bf4_midpoints_bf16[7] = { 0x3E80, 0x3F40, 0x3FA0, 0x3FE0, 0x4020, 0x4060, 0x40A0 };
+
+// Infinity and anything above 6.0 fall through the whole list and saturate to
+// the largest magnitude, which is what the saturating conversion asks for.
+static int select_bf4_magnitude(Bit16u abs_val, const Bit16u *midpoints)
+{
+  for (int idx = 0; idx < 7; idx++) {
+    // an even index owns the midpoint above it, an odd index does not
+    if ((idx & 0x1) ? (abs_val < midpoints[idx]) : (abs_val <= midpoints[idx]))
+      return idx;
+  }
+
+  return (BX_BF4_MAX_EXP << 1) | BX_BF4_MAX_SIGNIF;
+}
+
+// Convert half precision floating point number (fp16) to FP4 E2M1 number, RNE
+// rounding with saturation. NaN is converted to the -0 encoding, which FP4 uses
+// as its NaN sentinel. Denormal inputs lie far below the first midpoint and so
+// convert to +-0 on their own, whether or not they are flushed first.
+float_bf4 convert_ne_fp16_to_bf4(float16 a)
+{
+  if (f16_exp(a) == 0x1F && f16_fraction(a) != 0)
+    return pack_float_bf4(1, 0, 0); // NaN -> -0 sentinel
+
+  return (float_bf4) ((f16_sign(a) << 3) | select_bf4_magnitude(a & 0x7FFF, bf4_midpoints_fp16));
+}
+
+// Convert bfloat16 (BF16) number to FP4 E2M1 number, RNE rounding with
+// saturation. BF16 is the upper half of FP32 and all seven midpoints need no
+// more than three significand bits, so the very same search applies to the
+// BF16 encoding directly, with BF16's own midpoint values.
+float_bf4 convert_ne_bf16_to_bf4(bfloat16 a)
+{
+  if (bf16_exp(a) == 0xFF && bf16_fraction(a) != 0)
+    return pack_float_bf4(1, 0, 0); // NaN -> -0 sentinel
+
+  return (float_bf4) ((bf16_sign(a) << 3) | select_bf4_magnitude(a & 0x7FFF, bf4_midpoints_bf16));
+}
+
+// Convert half precision floating point number (fp16) to FP4 E2M1 number using
+// bias rounding: add an 8-bit unsigned BIAS number to the renormalized mantissa
+// and then truncate (no rounding) to the 1-bit E2M1 mantissa.
+//
+// NaN at input is converted to the -0 encoding, infinity saturates to the
+// largest magnitude. The bias acts on the eight mantissa bits immediately below
+// the single bit FP4 keeps, which sits at [9] of the FP16 mantissa, so the bias
+// enters the grid shifted up by one. This is the same alignment the BF8 and HF8
+// bias conversions use, carried over to a destination that keeps one bit.
+//
+// DAZ is not obeyed and always assumed DAZ==0. FTZ is not obeyed and always assumed FTZ==0.
+// All MXCSR mask bits DM, IM, OM, PM, UM are implicitly set.
+
+float_bf4 convert_truncate_fp16_to_bf4_bias(float16 a, Bit8u bias)
+{
+  int signA   = f16_sign(a);
+  Bit8s expA  = f16_exp(a);
+  Bit16u sigA = f16_fraction(a);
+
+  if (expA == 0x1F) {
+    if (! sigA) return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF); // infinity saturates
+    return pack_float_bf4(1, 0, 0); // NaN -> -0 sentinel
+  }
+
+  // Every FP16 zero or denormal is more than eleven binades below the smallest
+  // FP4 denormal, so the significand is shifted out of the grid entirely and
+  // the bias alone, being at most 0xFF, cannot reach it either: the result is
+  // exactly zero whatever the bias is.
+  if (! expA) return pack_float_bf4(signA, 0, 0);
+
+  int newexp = expA - fp16_to_bf4_exp_rebias;
+
+  if (newexp > BX_BF4_MAX_EXP)
+    return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF);
+
+  // Align the significand so that the bit FP4 keeps sits at [9] of the grid and
+  // the eight bits the bias covers sit right below it, at [8:1]. A result that
+  // underflows into the FP4 denormal range is shifted down into that same grid
+  // first, with the implicit one shifted in and the exponent pinned to zero, so
+  // that the bias always acts on the eight bits immediately below the result's
+  // own mantissa. When the shift exceeds the width of the (J-bit + mantissa)
+  // field the significand is gone and only the bias is left.
+  int e_o = newexp, m_b = sigA;
+
+  if (newexp <= 0) {
+    int shift = 1 - newexp;
+    e_o = 0;
+    m_b = (shift <= 11) ? ((0x400 | m_b) >> shift) : 0;
+  }
+
+  m_b += bias << 1;
+  e_o += (m_b >> 10); // carry out of the aligned mantissa
+
+  if (e_o > BX_BF4_MAX_EXP)
+    return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF);
+
+  return pack_float_bf4(signA, e_o & 0x3, (m_b >> 9) & 0x1);
+}
+
+// Convert bfloat16 (BF16) number to FP4 E2M1 number using bias rounding, with
+// the bias aligned to a 10-bit mantissa exactly as the FP16 source form above
+// and convert_truncate_bf16_to_bf8_bias() do, so BF16's 7-bit significand is
+// left-justified into the FP16 mantissa field first.
+float_bf4 convert_truncate_bf16_to_bf4_bias(bfloat16 a, Bit8u bias)
+{
+  int signA = bf16_sign(a);
+  int expA  = bf16_exp(a);
+  int sigA  = bf16_fraction(a);
+
+  if (expA == 0xFF) {
+    if (! sigA) return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF); // infinity saturates
+    return pack_float_bf4(1, 0, 0); // NaN -> -0 sentinel
+  }
+
+  // Same as the FP16 form: a BF16 zero or denormal cannot reach the smallest
+  // FP4 denormal even once the bias is added.
+  if (! expA) return pack_float_bf4(signA, 0, 0);
+
+  int newexp = expA - bf16_to_bf4_exp_rebias;
+
+  if (newexp > BX_BF4_MAX_EXP)
+    return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF);
+
+  int e_o = newexp, m_b = sigA << 3;
+
+  if (newexp <= 0) {
+    int shift = 1 - newexp;
+    e_o = 0;
+    m_b = (shift <= 11) ? ((0x400 | m_b) >> shift) : 0;
+  }
+
+  m_b += bias << 1;
+  e_o += (m_b >> 10); // carry out of the aligned mantissa
+
+  if (e_o > BX_BF4_MAX_EXP)
+    return pack_float_bf4(signA, BX_BF4_MAX_EXP, BX_BF4_MAX_SIGNIF);
+
+  return pack_float_bf4(signA, e_o & 0x3, (m_b >> 9) & 0x1);
 }
 
 /*----------------------------------------------------------------------------

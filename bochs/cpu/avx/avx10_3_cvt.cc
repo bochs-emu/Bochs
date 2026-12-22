@@ -268,11 +268,16 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTBF162UF8_Vf8HdqWphR(bxInstruction_c *i
   BX_NEXT_INSTR(i);
 }
 
-// FP16/BF16 to INT4 converts, the result is always saturated and packed two
-// elements per byte. The rounding mode is always RNE, NaN is converted to zero,
-// MXCSR is not consulted and not updated, masking is not supported.
+// FP16/BF16 to INT4 and to FP4 E2M1 converts. Both groups pack two 4-bit
+// elements per byte and share the same two shapes, so the handlers below are
+// generated from the same pair of macros, named after the packing and not after
+// the destination format. The result is always saturated, the rounding mode is
+// always RNE, MXCSR is not consulted and not updated, masking is not supported.
+//
+// The single source form writes a quarter of a vector, the two source form
+// writes a half.
 
-#define AVX10_3_CVT16_TO_INT4(HANDLER, func)                                                    \
+#define AVX10_3_CVT16_PACK4(HANDLER, func)                                                      \
   void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)                           \
   {                                                                                             \
     BxPackedAvxRegister op = BX_READ_AVX_REG(i->src());                                         \
@@ -288,13 +293,19 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTBF162UF8_Vf8HdqWphR(bxInstruction_c *i
     BX_NEXT_INSTR(i);                                                                           \
   }
 
-AVX10_3_CVT16_TO_INT4(VCVTPH2SNS_VdqWphR, convert_ne_fp16_to_int4)
-AVX10_3_CVT16_TO_INT4(VCVTPH2UNS_VdqWphR, convert_ne_fp16_to_uint4)
-AVX10_3_CVT16_TO_INT4(VCVTBF162SNS_VdqWphR, convert_ne_bf16_to_int4)
-AVX10_3_CVT16_TO_INT4(VCVTBF162UNS_VdqWphR, convert_ne_bf16_to_uint4)
+// NaN is converted to zero by the INT4 converts, the block scale carries it
+AVX10_3_CVT16_PACK4(VCVTPH2SNS_VdqWphR, convert_ne_fp16_to_int4)
+AVX10_3_CVT16_PACK4(VCVTPH2UNS_VdqWphR, convert_ne_fp16_to_uint4)
+AVX10_3_CVT16_PACK4(VCVTBF162SNS_VdqWphR, convert_ne_bf16_to_int4)
+AVX10_3_CVT16_PACK4(VCVTBF162UNS_VdqWphR, convert_ne_bf16_to_uint4)
+
+// NaN is converted to the -0 encoding by the FP4 converts, FP4 E2M1 uses it as
+// its NaN sentinel because the format has no NaN of its own
+AVX10_3_CVT16_PACK4(VCVTPH2BF4S_VdqWphR, convert_ne_fp16_to_bf4)
+AVX10_3_CVT16_PACK4(VCVTBF162BF4S_VdqWphR, convert_ne_bf16_to_bf4)
 
 // first half of the elements come from src2, second half from src1
-#define AVX10_3_CVT2_16_TO_INT4(HANDLER, func)                                                  \
+#define AVX10_3_CVT2_16_PACK4(HANDLER, func)                                                    \
   void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)                           \
   {                                                                                             \
     BxPackedAvxRegister op1 = BX_READ_AVX_REG(i->src1()), op2 = BX_READ_AVX_REG(i->src2());     \
@@ -312,9 +323,36 @@ AVX10_3_CVT16_TO_INT4(VCVTBF162UNS_VdqWphR, convert_ne_bf16_to_uint4)
     BX_NEXT_INSTR(i);                                                                           \
   }
 
-AVX10_3_CVT2_16_TO_INT4(VCVT2PH2SNS_VdqHphWphR, convert_ne_fp16_to_int4)
-AVX10_3_CVT2_16_TO_INT4(VCVT2PH2UNS_VdqHphWphR, convert_ne_fp16_to_uint4)
-AVX10_3_CVT2_16_TO_INT4(VCVT2BF162SNS_VdqHphWphR, convert_ne_bf16_to_int4)
-AVX10_3_CVT2_16_TO_INT4(VCVT2BF162UNS_VdqHphWphR, convert_ne_bf16_to_uint4)
+AVX10_3_CVT2_16_PACK4(VCVT2PH2SNS_VdqHphWphR, convert_ne_fp16_to_int4)
+AVX10_3_CVT2_16_PACK4(VCVT2PH2UNS_VdqHphWphR, convert_ne_fp16_to_uint4)
+AVX10_3_CVT2_16_PACK4(VCVT2BF162SNS_VdqHphWphR, convert_ne_bf16_to_int4)
+AVX10_3_CVT2_16_PACK4(VCVT2BF162UNS_VdqHphWphR, convert_ne_bf16_to_uint4)
+
+AVX10_3_CVT2_16_PACK4(VCVT2PH2BF4S_VdqHphWphR, convert_ne_fp16_to_bf4)
+AVX10_3_CVT2_16_PACK4(VCVT2BF162BF4S_VdqHphWphR, convert_ne_bf16_to_bf4)
+
+// The biased FP4 converts take the bias byte from the low byte of the matching
+// element of src1 and the value to convert from src2, exactly as the biased FP8
+// converts do, and truncate instead of rounding to nearest.
+
+#define AVX10_3_CVTBIAS16_PACK4(HANDLER, func)                                                  \
+  void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)                           \
+  {                                                                                             \
+    BxPackedAvxRegister op1 = BX_READ_AVX_REG(i->src1()), op2 = BX_READ_AVX_REG(i->src2());     \
+    BxPackedXmmRegister result;                                                                 \
+    unsigned len = i->getVL();                                                                  \
+                                                                                                \
+    result.clear();                                                                             \
+    for (unsigned n=0; n < WORD_ELEMENTS(len); n+=2) {                                          \
+      result.xmmubyte(n >> 1) =  func(op2.vmm16u(n),   op1.vmm16u(n)   & 0xFF) |                \
+                                (func(op2.vmm16u(n+1), op1.vmm16u(n+1) & 0xFF) << 4);           \
+    }                                                                                           \
+                                                                                                \
+    BX_WRITE_XMM_REG_CLEAR_HIGH(i->dst(), result); /* write quarter vector */                   \
+    BX_NEXT_INSTR(i);                                                                           \
+  }
+
+AVX10_3_CVTBIAS16_PACK4(VCVTBIASPH2BF4S_VdqHphWphR, convert_truncate_fp16_to_bf4_bias)
+AVX10_3_CVTBIAS16_PACK4(VCVTBIASBF162BF4S_VdqHphWphR, convert_truncate_bf16_to_bf4_bias)
 
 #endif

@@ -4180,6 +4180,14 @@ public: // for now...
   BX_SMF void VCVT2PH2UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VCVT2BF162SNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VCVT2BF162UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp16/bf16 to fp4 (E2M1) convert instructions
+  BX_SMF void VCVTPH2BF4S_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162BF4S_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASPH2BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX

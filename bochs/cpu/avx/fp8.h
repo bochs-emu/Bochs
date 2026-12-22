@@ -179,10 +179,18 @@ BX_CPP_INLINE float_bf4 pack_float_bf4(int sign, int exp, int signif) { return (
 
 #define BX_BF4_BIAS (0x1)
 
+static const int fp16_to_bf4_exp_rebias = BX_FP16_BIAS - BX_BF4_BIAS;
+static const int bf16_to_bf4_exp_rebias = BX_BF16_BIAS - BX_BF4_BIAS;
+
+// The largest finite FP4 E2M1 magnitude (6.0); the format has no infinity,
+// so every overflow saturates to it.
+#define BX_BF4_MAX_EXP    (0x3)
+#define BX_BF4_MAX_SIGNIF (0x1)
+
 /*----------------------------------------------------------------------------
  * Conversions - implemented in fp8.cc. Grouped by source/destination format:
- * BF8 (E5M2) first, then HF8 (E4M3), then UF8 (E5M3), then the FP6/FP4 pair
- * conversions that only ever target HF8.
+ * BF8 (E5M2) first, then HF8 (E4M3), then UF8 (E5M3), then BF4 (E2M1), then
+ * the FP6/FP4 pair conversions that only ever target HF8.
  *----------------------------------------------------------------------------*/
 
 // ---- BF8 (E5M2) ----
@@ -213,7 +221,17 @@ float_bf4 convert_hf8_to_bf4(float_hf8 a);
 
 // ---- UF8 (E5M3) ----
 float_uf8 convert_ne_bf16_to_uf8(bfloat16 a, bool saturate_overflow);
+#if 0
 float32   convert_uf8_to_fp32(float_uf8 a);
+#endif
+
+// ---- BF4 (E2M1) ----
+// These always saturate on overflow, every instruction using them carries the
+// S suffix, so there is no saturate_overflow argument to select the behaviour.
+float_bf4 convert_ne_fp16_to_bf4(float16 a);
+float_bf4 convert_ne_bf16_to_bf4(bfloat16 a);
+float_bf4 convert_truncate_fp16_to_bf4_bias(float16 a, Bit8u bias);
+float_bf4 convert_truncate_bf16_to_bf4_bias(bfloat16 a, Bit8u bias);
 
 // ---- FP4/FP6 -> HF8 (the only FP8 target for these narrower formats) ----
 float_hf8 convert_bf4_to_hf8(float_bf4 a);
