@@ -4033,6 +4033,19 @@ public: // for now...
   BX_SMF void TOP4MXBHF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
   BX_SMF void TOP4MXHBF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
   BX_SMF void TOP4MXHF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+
+  // ACE v2 Tile Outer Product Instructions
+  BX_SMF void TOP8FMXBF4PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNSSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNSUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNUSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNUUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBSUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBUSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBUUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP2PHPS_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP1PS_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP1PD_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_EVEX
@@ -5964,6 +5977,8 @@ public: // for now...
   BX_SMF bool tilemov_read_row(bxInstruction_c *i, bool immediate_form, BxPackedAvxRegister *dst) BX_CPP_AttrRegparmN(3);
   BX_SMF bool tilemov_write_row(bxInstruction_c *i, bool immediate_form, const BxPackedAvxRegister *src) BX_CPP_AttrRegparmN(3);
   BX_SMF void top4b_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
+  BX_SMF void top8fmxn_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
+  BX_SMF void top4mxb_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
   BX_SMF void tdpfp8ps_execute(bxInstruction_c *i, bool a_is_bf8, bool b_is_bf8) BX_CPP_AttrRegparmN(3);
 #endif
 

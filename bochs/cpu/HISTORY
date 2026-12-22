@@ -10,7 +10,7 @@ Legend:
 Changes after Bochs 3.1:
 
 ! Implemented support for APX (Advanced Performance Extensions) new instructions, still not enabled in any CPU model
-! Implemented AI Compute Extensions (ACE) emulation according to AI Compute Extensions (ACE) Specification rev1.16.3.1 from x86 Ecosystem Advisory Group
+! Implemented AI Compute Extensions (ACE) emulation according to AI Compute Extensions (ACE) Specification rev1.16.3.1 by x86 Ecosystem Advisory Group
 ! Implemented AVX10.3 instructions (FP8/BF16/UF8/FP4/INT4 converts and byte/word interleave), not yet enabled in any CPU model
 ! Implemented AVX10 VPMLDSABFLYDQ (ML-DSA butterfly) instruction, not yet enabled in any CPU model
 ! Implemented support for Intel MPX ISA extension

@@ -25,7 +25,7 @@
 //
 // ace_top.cc
 //
-// ACE v1 Section 14: Tile Outer Product Instructions.
+// ACE v1: Tile Outer Product Instructions.
 //
 /////////////////////////////////////////////////////////////////////////
 

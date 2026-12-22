@@ -5,7 +5,7 @@ Changes after Bochs 3.1 release:
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
   ! CPUDB: Added AMD Zen4 (Raphael) CPUID model (features AVX512/AVX512DQ/AVX512CD/AVX512BW/AVX512IFMA52/AVX512VBMI/AVX512VBMI2/AVX512VNNI/AVX512BITALG/AVX512VPOPCNTDQ/AVX512BF16)
-  ! Implemented AI Compute Extensions (ACE) emulation according to AI Compute Extensions (ACE) Specification rev1.16.3.1 from x86 Ecosystem Advisory Group
+  ! Implemented AI Compute Extensions (ACE) emulation according to AI Compute Extensions (ACE) Specification rev1.16.3.1 by x86 Ecosystem Advisory Group
   ! Implemented AVX10.3 instructions (FP8/BF16/UF8/FP4/INT4 converts and byte/word interleave), not yet enabled in any CPU model
   ! Implemented AVX10 VPMLDSABFLYDQ (ML-DSA butterfly) instruction, not yet enabled in any CPU model
   ! Implemented support for Intel MPX ISA extension

@@ -1194,6 +1194,17 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
  Dependency: BX_SUPPORT_EVEX, BX_SUPPORT_AMX
              avx10_2, amx, amx_avx512, avx10_v2_aux
 
+- CPU Feature: ace2
+
+ Enables CPUID[0x0000001D].subleaf[2].EAX[7:0] : palette 2, ACE_VSN = 2.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[16] ACE_OP_FP16: TOP2PHPS instruction support.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[17] ACE_OP_FP32: TOP1PS instruction support.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[18] ACE_OP_FP64: TOP1PD instruction support.
+ Enables ACE v2 tile outer product instructions (will #UD otherwise).
+ Does not require avx10_3.
+
+ Dependency: ace
+
 - CPU Feature: apx
 
  Enables CPUID[0x00000007].subleaf[1].EAX[21]: APX architecture flag.

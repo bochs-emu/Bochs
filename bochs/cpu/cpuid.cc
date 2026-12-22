@@ -1613,7 +1613,12 @@ unsigned bx_cpuid_t::get_std_cpuid_amx_palette_info_leaf(Bit32u subfunction, cpu
   // information about palette #2
   if (subfunction == 2) {
     // EAX[7:0] : ACE Major Version >= 1
+    // EAX[16]  : ACE_OP_FP16 (TOP2PHPS)
+    // EAX[17]  : ACE_OP_FP32 (TOP1PS)
+    // EAX[18]  : ACE_OP_FP64 (TOP1PD)
     leaf->eax = ace_level();
+    if (is_cpu_extension_supported(BX_ISA_ACE2))
+      leaf->eax |= (1<<16) | (1<<17) | (1<<18);
     leaf->ebx = 0;
     leaf->ecx = 0;
     leaf->edx = 0;
@@ -1697,6 +1702,7 @@ unsigned bx_cpuid_t::avx10_level() const
 
 unsigned bx_cpuid_t::ace_level() const
 {
+  if (is_cpu_extension_supported(BX_ISA_ACE2)) return 2;
   if (is_cpu_extension_supported(BX_ISA_ACE)) return 1;
   return 0;
 }
@@ -2872,6 +2878,9 @@ void bx_cpuid_t::sanity_checks() const
 
   if (is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ) && ! is_cpu_extension_supported(BX_ISA_AVX10_1))
     BX_FATAL(("PANIC: AVX10 required to enable VPMLDSABFLYDQ !"));
+
+  if (is_cpu_extension_supported(BX_ISA_ACE2) && ! is_cpu_extension_supported(BX_ISA_ACE))
+    BX_FATAL(("PANIC: ACE2 requires ACE to be enabled !"));
 
   // ACE extends AMX_AVX512 instructions (TILEMOVROW, TCVTROW*)
   if (is_cpu_extension_supported(BX_ISA_ACE) && ! is_cpu_extension_supported(BX_ISA_AMX_AVX512))
