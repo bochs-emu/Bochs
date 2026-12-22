@@ -1850,6 +1850,12 @@ bx_define_opcode(BX_IA_EVEX_VCVT2BF162BF4S_VdqHphWph, "vcvt2bf162bf4s", "vcvt2bf
 bx_define_opcode(BX_IA_EVEX_VCVTBIASPH2BF4S_VdqHphWph, "vcvtbiasph2bf4s", "vcvtbiasph2bf4s", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTBIASPH2BF4S_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 bx_define_opcode(BX_IA_EVEX_VCVTBIASBF162BF4S_VdqHphWph, "vcvtbiasbf162bf4s", "vcvtbiasbf162bf4s", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTBIASBF162BF4S_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 
+// Byte/word interleave over the full vector, no memory fault suppression (E4NF)
+bx_define_opcode(BX_IA_EVEX_VPINTERLEAVELB_VdqHdqWdq_Kmask, "vpinterleavelb", "vpinterleavelb", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPINTERLEAVELB_MASK_VdqHdqWdqR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVdq, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+bx_define_opcode(BX_IA_EVEX_VPINTERLEAVELW_VdqHdqWdq_Kmask, "vpinterleavelw", "vpinterleavelw", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPINTERLEAVELW_MASK_VdqHdqWdqR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVdq, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+bx_define_opcode(BX_IA_EVEX_VPINTERLEAVEHB_VdqHdqWdq_Kmask, "vpinterleavehb", "vpinterleavehb", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPINTERLEAVEHB_MASK_VdqHdqWdqR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVdq, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+bx_define_opcode(BX_IA_EVEX_VPINTERLEAVEHW_VdqHdqWdq_Kmask, "vpinterleavehw", "vpinterleavehw", &BX_CPU_C::LOAD_Vector, &BX_CPU_C::VPINTERLEAVEHW_MASK_VdqHdqWdqR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVdq, OP_NONE, BX_PREPARE_EVEX_NO_SAE | BX_PREPARE_EVEX_NO_BROADCAST)
+
 #if BX_SUPPORT_APX
 #include "ia_opcodes_evex_apx.def"
 #endif // BX_SUPPORT_APX

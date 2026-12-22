@@ -4188,6 +4188,12 @@ public: // for now...
   BX_SMF void VCVT2BF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VCVTBIASPH2BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VCVTBIASBF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 byte/word interleave instructions
+  BX_SMF void VPINTERLEAVELB_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVEHB_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVELW_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVEHW_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX

@@ -2637,6 +2637,11 @@ static const Bit64u BxOpcodeGroup_EVEX_MAP6_57[] = {
   last_opcode(ATTR_VEX_W0 | ATTR_SSE_PREFIX_F2, BX_IA_EVEX_VFCMADDCSH_VshHphWsh_Kmask)
 };
 
+static const Bit64u BxOpcodeGroup_EVEX_MAP6_60[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W0, BX_IA_EVEX_VPINTERLEAVELB_VdqHdqWdq_Kmask) };
+static const Bit64u BxOpcodeGroup_EVEX_MAP6_61[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W0, BX_IA_EVEX_VPINTERLEAVELW_VdqHdqWdq_Kmask) };
+static const Bit64u BxOpcodeGroup_EVEX_MAP6_68[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W0, BX_IA_EVEX_VPINTERLEAVEHB_VdqHdqWdq_Kmask) };
+static const Bit64u BxOpcodeGroup_EVEX_MAP6_69[] = { last_opcode(ATTR_SSE_PREFIX_66 | ATTR_VEX_W0, BX_IA_EVEX_VPINTERLEAVEHW_VdqHdqWdq_Kmask) };
+
 // AVX512 BMM: no masking/zeroing and VL256/VL512 only for VBMAC* (ATTR_MASK_K0 | ATTR_VL256_512)
 static const Bit64u BxOpcodeGroup_EVEX_MAP6_80[] = {
   form_opcode(ATTR_SSE_NO_PREFIX | ATTR_VEX_W0 | ATTR_MASK_K0 | ATTR_VL256_512, BX_IA_EVEX_VBMACOR16X16X16_VdqHdqWdq),
@@ -4290,16 +4295,16 @@ const Bit64u *BxOpcodeTableEVEX[256*5 + (BX_SUPPORT_APX ? 512 : 0)] = {
   /* 5D */ BxOpcodeGroup_ERR,
   /* 5E */ BxOpcodeGroup_ERR,
   /* 5F */ BxOpcodeGroup_ERR,
-  /* 60 */ BxOpcodeGroup_ERR,
-  /* 61 */ BxOpcodeGroup_ERR,
+  /* 60 */ BxOpcodeGroup_EVEX_MAP6_60,
+  /* 61 */ BxOpcodeGroup_EVEX_MAP6_61,
   /* 62 */ BxOpcodeGroup_ERR,
   /* 63 */ BxOpcodeGroup_ERR,
   /* 64 */ BxOpcodeGroup_ERR,
   /* 65 */ BxOpcodeGroup_ERR,
   /* 66 */ BxOpcodeGroup_ERR,
   /* 67 */ BxOpcodeGroup_ERR,
-  /* 68 */ BxOpcodeGroup_ERR,
-  /* 69 */ BxOpcodeGroup_ERR,
+  /* 68 */ BxOpcodeGroup_EVEX_MAP6_68,
+  /* 69 */ BxOpcodeGroup_EVEX_MAP6_69,
   /* 6A */ BxOpcodeGroup_ERR,
   /* 6B */ BxOpcodeGroup_ERR,
   /* 6C */ BxOpcodeGroup_ERR,
