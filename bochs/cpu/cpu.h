@@ -4170,6 +4170,16 @@ public: // for now...
   // AVX10.3 bf16 to uf8 convert instructions
   BX_SMF void VCVTBF162UF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VCVT2BF162UF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp16/bf16 to int4 convert instructions
+  BX_SMF void VCVTPH2SNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTPH2UNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162SNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162UNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2SNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162SNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX

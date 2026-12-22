@@ -1831,6 +1831,16 @@ bx_define_opcode(BX_IA_EVEX_VCVTBF162UF8S_Vf8HdqWph_Kmask, "vcvtbf162uf8s", "vcv
 bx_define_opcode(BX_IA_EVEX_VCVT2BF162UF8_Vf8HdqWph_Kmask, "vcvt2bf162uf8", "vcvt2bf162uf8", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVT2BF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 bx_define_opcode(BX_IA_EVEX_VCVT2BF162UF8S_Vf8HdqWph_Kmask, "vcvt2bf162uf8s", "vcvt2bf162uf8s", &BX_CPU_C::LOAD_BROADCAST_MASK_VectorW, &BX_CPU_C::VCVT2BF162UF8_Vf8HdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
 
+// FP16/BF16 -> INT4, always saturating, RNE only, masking is not supported
+bx_define_opcode(BX_IA_EVEX_VCVTPH2SNS_VdqWph, "vcvtph2sns", "vcvtph2sns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTPH2SNS_VdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVTPH2UNS_VdqWph, "vcvtph2uns", "vcvtph2uns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTPH2UNS_VdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVTBF162SNS_VdqWph, "vcvtbf162sns", "vcvtbf162sns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTBF162SNS_VdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVTBF162UNS_VdqWph, "vcvtbf162uns", "vcvtbf162uns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVTBF162UNS_VdqWphR, BX_ISA_AVX10_3, OP_Vdq, OP_mVph, OP_NONE, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2PH2SNS_VdqHphWph, "vcvt2ph2sns", "vcvt2ph2sns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVT2PH2SNS_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2PH2UNS_VdqHphWph, "vcvt2ph2uns", "vcvt2ph2uns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVT2PH2UNS_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2BF162SNS_VdqHphWph, "vcvt2bf162sns", "vcvt2bf162sns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVT2BF162SNS_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+bx_define_opcode(BX_IA_EVEX_VCVT2BF162UNS_VdqHphWph, "vcvt2bf162uns", "vcvt2bf162uns", &BX_CPU_C::LOAD_BROADCAST_VectorW, &BX_CPU_C::VCVT2BF162UNS_VdqHphWphR, BX_ISA_AVX10_3, OP_Vdq, OP_Hdq, OP_mVph, OP_NONE, BX_PREPARE_EVEX_NO_SAE)
+
 #if BX_SUPPORT_APX
 #include "ia_opcodes_evex_apx.def"
 #endif // BX_SUPPORT_APX

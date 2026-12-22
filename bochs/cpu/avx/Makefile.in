@@ -235,7 +235,7 @@ avx10_3_cvt.o: avx10_3_cvt.@CPP_SUFFIX@ ../../bochs.h ../../config.h \
  ../vmx_ctrls.h ../stack.h ../access.h ../softfloat3e/include/softfloat.h \
  ../softfloat3e/include/softfloat_types.h \
  ../softfloat3e/include/softfloat-extra.h \
- ../softfloat3e/include/internals.h fp8.h \
+ ../softfloat3e/include/internals.h bf16.h fp8.h \
  ../softfloat3e/include/softfloat_types.h ../simd_int.h \
  ../../cpu/decoder/ia_opcodes.h ../../cpu/decoder/ia_opcodes.def \
  ../../cpu/decoder/ia_opcodes_evex.def

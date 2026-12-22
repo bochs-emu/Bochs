@@ -2496,6 +2496,20 @@ static const Bit64u BxOpcodeGroup_EVEX_MAP5_74[] = {
   last_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W1, BX_IA_EVEX_VCVT2BF162BF8S_Vf8HdqWph_Kmask)
 };
 
+static const Bit64u BxOpcodeGroup_EVEX_MAP5_75[] = {
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W0 | ATTR_MASK_K0, BX_IA_EVEX_VCVTPH2UNS_VdqWph),
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W1 | ATTR_MASK_K0, BX_IA_EVEX_VCVTBF162UNS_VdqWph),
+  form_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W0 | ATTR_MASK_K0, BX_IA_EVEX_VCVT2PH2UNS_VdqHphWph),
+  last_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W1 | ATTR_MASK_K0, BX_IA_EVEX_VCVT2BF162UNS_VdqHphWph)
+};
+
+static const Bit64u BxOpcodeGroup_EVEX_MAP5_77[] = {
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W0 | ATTR_MASK_K0, BX_IA_EVEX_VCVTPH2SNS_VdqWph),
+  form_opcode(ATTR_SSE_PREFIX_F3 | ATTR_VEX_W1 | ATTR_MASK_K0, BX_IA_EVEX_VCVTBF162SNS_VdqWph),
+  form_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W0 | ATTR_MASK_K0, BX_IA_EVEX_VCVT2PH2SNS_VdqHphWph),
+  last_opcode(ATTR_SSE_PREFIX_F2 | ATTR_VEX_W1 | ATTR_MASK_K0, BX_IA_EVEX_VCVT2BF162SNS_VdqHphWph)
+};
+
 static const Bit64u BxOpcodeGroup_EVEX_MAP5_78[] = {
   form_opcode(ATTR_VEX_W0 | ATTR_MASK_K0 | ATTR_SSE_NO_PREFIX, BX_IA_EVEX_VCVTTPH2UDQ_VdqWph),
   form_opcode(ATTR_VEX_W0 |                ATTR_SSE_NO_PREFIX, BX_IA_EVEX_VCVTTPH2UDQ_VdqWph_Kmask),
@@ -4030,9 +4044,9 @@ const Bit64u *BxOpcodeTableEVEX[256*5 + (BX_SUPPORT_APX ? 512 : 0)] = {
   /* 72 */ BxOpcodeGroup_ERR,
   /* 73 */ BxOpcodeGroup_ERR,
   /* 74 */ BxOpcodeGroup_EVEX_MAP5_74,
-  /* 75 */ BxOpcodeGroup_ERR,
+  /* 75 */ BxOpcodeGroup_EVEX_MAP5_75,
   /* 76 */ BxOpcodeGroup_ERR,
-  /* 77 */ BxOpcodeGroup_ERR,
+  /* 77 */ BxOpcodeGroup_EVEX_MAP5_77,
   /* 78 */ BxOpcodeGroup_EVEX_MAP5_78,
   /* 79 */ BxOpcodeGroup_EVEX_MAP5_79,
   /* 7A */ BxOpcodeGroup_EVEX_MAP5_7A,

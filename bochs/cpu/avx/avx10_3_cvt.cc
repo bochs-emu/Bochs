@@ -30,6 +30,7 @@
 
 #include "softfloat3e/include/softfloat.h"
 
+#include "bf16.h"
 #include "fp8.h"
 #include "simd_int.h"
 
@@ -266,5 +267,54 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTBF162UF8_Vf8HdqWphR(bxInstruction_c *i
 
   BX_NEXT_INSTR(i);
 }
+
+// FP16/BF16 to INT4 converts, the result is always saturated and packed two
+// elements per byte. The rounding mode is always RNE, NaN is converted to zero,
+// MXCSR is not consulted and not updated, masking is not supported.
+
+#define AVX10_3_CVT16_TO_INT4(HANDLER, func)                                                    \
+  void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)                           \
+  {                                                                                             \
+    BxPackedAvxRegister op = BX_READ_AVX_REG(i->src());                                         \
+    BxPackedXmmRegister result;                                                                 \
+    unsigned len = i->getVL();                                                                  \
+                                                                                                \
+    result.clear();                                                                             \
+    for (unsigned n=0; n < WORD_ELEMENTS(len); n+=2) {                                          \
+      result.xmmubyte(n >> 1) = func(op.vmm16u(n)) | (func(op.vmm16u(n+1)) << 4);               \
+    }                                                                                           \
+                                                                                                \
+    BX_WRITE_XMM_REG_CLEAR_HIGH(i->dst(), result); /* write quarter vector */                   \
+    BX_NEXT_INSTR(i);                                                                           \
+  }
+
+AVX10_3_CVT16_TO_INT4(VCVTPH2SNS_VdqWphR, convert_ne_fp16_to_int4)
+AVX10_3_CVT16_TO_INT4(VCVTPH2UNS_VdqWphR, convert_ne_fp16_to_uint4)
+AVX10_3_CVT16_TO_INT4(VCVTBF162SNS_VdqWphR, convert_ne_bf16_to_int4)
+AVX10_3_CVT16_TO_INT4(VCVTBF162UNS_VdqWphR, convert_ne_bf16_to_uint4)
+
+// first half of the elements come from src2, second half from src1
+#define AVX10_3_CVT2_16_TO_INT4(HANDLER, func)                                                  \
+  void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)                           \
+  {                                                                                             \
+    BxPackedAvxRegister op1 = BX_READ_AVX_REG(i->src1()), op2 = BX_READ_AVX_REG(i->src2());     \
+    BxPackedYmmRegister result;                                                                 \
+    unsigned len = i->getVL();                                                                  \
+    unsigned half = WORD_ELEMENTS(len) >> 1; /* result bytes from each source */                \
+                                                                                                \
+    result.clear();                                                                             \
+    for (unsigned n=0; n < half; n++) {                                                         \
+      result.ymmubyte(n)      = func(op2.vmm16u(2*n)) | (func(op2.vmm16u(2*n+1)) << 4);         \
+      result.ymmubyte(n+half) = func(op1.vmm16u(2*n)) | (func(op1.vmm16u(2*n+1)) << 4);         \
+    }                                                                                           \
+                                                                                                \
+    BX_WRITE_YMM_REGZ(i->dst(), result); /* write half vector */                                \
+    BX_NEXT_INSTR(i);                                                                           \
+  }
+
+AVX10_3_CVT2_16_TO_INT4(VCVT2PH2SNS_VdqHphWphR, convert_ne_fp16_to_int4)
+AVX10_3_CVT2_16_TO_INT4(VCVT2PH2UNS_VdqHphWphR, convert_ne_fp16_to_uint4)
+AVX10_3_CVT2_16_TO_INT4(VCVT2BF162SNS_VdqHphWphR, convert_ne_bf16_to_int4)
+AVX10_3_CVT2_16_TO_INT4(VCVT2BF162UNS_VdqHphWphR, convert_ne_bf16_to_uint4)
 
 #endif

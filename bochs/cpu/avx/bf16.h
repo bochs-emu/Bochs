@@ -94,6 +94,14 @@ extern uint8_t bf16_to_ui8_saturate(bfloat16 a);
 extern int8_t bf16_to_i8_round_to_zero_saturate(bfloat16 a);
 extern uint8_t bf16_to_ui8_round_to_zero_saturate(bfloat16 a);
 
+// convert to 4-bit integer with saturation, the result is in the low 4 bits
+// Use uint8_t for result because it is a raw 4-bit encoding of the signed value (-8 is 0x8, -1 is 0xF)
+// and not a sign extended number: upper bits must be zero so two elements can be packed into one byte
+extern uint8_t convert_ne_fp16_to_int4(float16 a);
+extern uint8_t convert_ne_fp16_to_uint4(float16 a);
+extern uint8_t convert_ne_bf16_to_int4(bfloat16 a);
+extern uint8_t convert_ne_bf16_to_uint4(bfloat16 a);
+
 extern bfloat16 bfloat16_approximate_rcp14(bfloat16 a);
 extern bfloat16 bfloat16_approximate_rsqrt14(bfloat16 a);
 
