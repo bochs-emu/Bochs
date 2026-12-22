@@ -46,7 +46,7 @@ AVX_OBJS = \
 	amx.o \
 	amx_avx512.o \
 	amx_bsr.o \
-	amx_top.o \
+	ace_top.o \
 	avx.o \
 	avx_pfp.o \
 	avx_cvt.o \
@@ -169,7 +169,7 @@ amx_bsr.o: amx_bsr.@CPP_SUFFIX@ ../../bochs.h ../../config.h ../../osdep.h \
  ../vmx_ctrls.h ../stack.h ../access.h amx.h ../../cpu/xmm.h \
  ../../cpu/decoder/ia_opcodes.h ../../cpu/decoder/ia_opcodes.def \
  ../../cpu/decoder/ia_opcodes_evex.def
-amx_top.o: amx_top.@CPP_SUFFIX@ ../../bochs.h ../../config.h ../../osdep.h \
+ace_top.o: ace_top.@CPP_SUFFIX@ ../../bochs.h ../../config.h ../../osdep.h \
  ../../logio.h ../../misc/bswap.h ../cpu.h ../decoder/decoder.h \
  ../decoder/features.h ../../instrument/stubs/instrument.h ../i387.h \
  ../softfloat3e/include/softfloat_types.h ../../config.h \

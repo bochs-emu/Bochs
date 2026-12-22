@@ -23,7 +23,7 @@
 
 /////////////////////////////////////////////////////////////////////////
 //
-// amx_top.cc
+// ace_top.cc
 //
 // ACE v1 Section 14: Tile Outer Product Instructions.
 //
@@ -42,6 +42,7 @@
 #include "scalar_arith.h"
 #include "bf16.h"
 #include "wide_int.h"
+#include "fpu/softfloat-specialize.h"
 
 extern softfloat_status_t prepare_ne_softfloat_status_helper(bool denormals_are_zeros);
 
@@ -177,6 +178,14 @@ float32 convert_fixpoint128_scaled_to_fp32_ftz_rne(Bit128s x, int adjust)
   return sign_bit | ((Bit32u) biased << 23) | frac;
 }
 
+// Accumulate scaled sum of products into the FP32 tile element: DAZ=1 on srcdest only.
+// Any NaN result is QNaN Indefinite, NaN from the tile is not propagated (confirmed via SDE 10.17).
+static float32 mx_accumulate(float32 srcdest, float32 sop, softfloat_status_t *status)
+{
+  float32 result = f32_add(f32_denormal_to_zero(srcdest), sop, status);
+  return f32_isNaN(result) ? float32_default_nan : result;
+}
+
 /* ==========================================================================
  * MX INT8 Rank-4 Outer Product (TOP4MXBSSPS). OCP MX INT8 is always signed.
  * BSR-scaled (E8M0), FP32 accumulate. No masking or zeroing support per
@@ -205,7 +214,6 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBSSPS_TnnnWdqHdqIb(bxInstruction_c *
 
   AMX::TILE *tdst = &(BX_CPU_THIS_PTR amx->tile[tile_dst]);
 
-  // Accumulate into the FP32 tile element: DAZ=1 on srcdest only.
   softfloat_status_t status = prepare_ne_softfloat_status_helper(false);
 
   for (unsigned row=0; row < 16; row++) {
@@ -217,10 +225,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBSSPS_TnnnWdqHdqIb(bxInstruction_c *
       Bit8u src2_scale = src2_scales[col];
 
       if (src1_scale == 0xFF || src2_scale == 0xFF) {
-        // E8M0 NaN -> QNaN_Indefinite. Confirmed against SDE (-future-ag):
-        // real hardware returns the positive-sign QNaN 0x7FC00000 here, not
-        // Bochs's usual (negative-sign) default_nan convention.
-        tdst->row[row].vmm32u(col) = 0x7FC00000u;
+        tdst->row[row].vmm32u(col) = float32_default_nan; // E8M0 NaN -> QNaN Indefinite
         continue;
       }
 
@@ -238,8 +243,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBSSPS_TnnnWdqHdqIb(bxInstruction_c *
       int exp_adjust = -12 + (int) src1_scale + (int) src2_scale - 254;
       float32 sop_fp32 = convert_fixpoint128_scaled_to_fp32_ftz_rne(sop, exp_adjust);
 
-      float32 srcdest = f32_denormal_to_zero(tdst->row[row].vmm32u(col));
-      tdst->row[row].vmm32u(col) = f32_add(srcdest, sop_fp32, &status);
+      tdst->row[row].vmm32u(col) = mx_accumulate(tdst->row[row].vmm32u(col), sop_fp32, &status);
     }
   }
 
@@ -289,7 +293,7 @@ static float32 op4mxf8_subtile(float32 srcdest, const Bit64s *src1_fixpoint, Bit
                                                 int factor, softfloat_status_t *status)
 {
   if (src1_scale == 0xFF || src2_scale == 0xFF)
-    return 0x7FC00000u; // E8M0 NaN -> QNaN_Indefinite (positive sign, confirmed via SDE)
+    return float32_default_nan; // E8M0 NaN -> QNaN Indefinite
 
   Bit128s sop = 0;
 
@@ -302,8 +306,7 @@ static float32 op4mxf8_subtile(float32 srcdest, const Bit64s *src1_fixpoint, Bit
 
   float32 sop_fp32 = convert_fixpoint128_scaled_to_fp32_ftz_rne(sop, exp_adjust);
 
-  // Accumulate into the FP32 tile element: DAZ=1 on srcdest only.
-  return f32_add(f32_denormal_to_zero(srcdest), sop_fp32, status);
+  return mx_accumulate(srcdest, sop_fp32, status);
 }
 
 void BX_CPP_AttrRegparmN(3) BX_CPU_C::top4mxf8ps_execute(bxInstruction_c *i, bool a_is_bf8, bool b_is_bf8)
