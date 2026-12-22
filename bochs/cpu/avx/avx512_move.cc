@@ -718,7 +718,12 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VPMOVDB_WdqVdqR(bxInstruction_c *i)
   BxPackedAvxRegister src = BX_READ_AVX_REG(i->src());
   unsigned len = i->getVL();
 
-  for (unsigned n=0; n < DWORD_ELEMENTS(len); n++) {
+  // Always convert all the elements, the part of the result above the vector
+  // length is zeroed below anyway. With a constant trip count the compiler
+  // emits a single vectorized sequence instead of versioning the loop for a
+  // runtime length, which makes the generated code both smaller and faster.
+  // Also avoid false warning with newest gcc compilers
+  for (unsigned n=0; n < DWORD_ELEMENTS(BX_VLMAX); n++) {
     dst.xmmubyte(n) = (Bit8u) src.vmm32u(n);
   }
 
@@ -832,7 +837,12 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VPMOVUSDB_WdqVdqR(bxInstruction_c *i)
   BxPackedAvxRegister src = BX_READ_AVX_REG(i->src());
   unsigned len = i->getVL();
 
-  for (unsigned n=0; n < DWORD_ELEMENTS(len); n++) {
+  // Always convert all the elements, the part of the result above the vector
+  // length is zeroed below anyway. With a constant trip count the compiler
+  // emits a single vectorized sequence instead of versioning the loop for a
+  // runtime length, which makes the generated code both smaller and faster.
+  // Also avoid false warning with newest gcc compilers
+  for (unsigned n=0; n < DWORD_ELEMENTS(BX_VLMAX); n++) {
     dst.xmmubyte(n) = SaturateDwordUToByteU(src.vmm32u(n));
   }
 
