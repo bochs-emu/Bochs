@@ -326,6 +326,80 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNUSPS_TnnnWdqHdqIb(bxInstruction_c 
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNUUPS_TnnnWdqHdqIb(bxInstruction_c *i) { top8fmxn_execute(i, false, false); }
 
 /* ==========================================================================
+ * MX INT8 Rank-4 Outer Products (TOP4MXB[SU,US,UU]PS). The ACE v1 signed by
+ * signed TOP4MXBSSPS in ace_top.cc is the fourth variant of the same product.
+ * BSR-scaled, E8M0 only: the E5M3 option of ACE v2 covers the rank-8 MX FP4 and
+ * MX INT4 products, so imm8 bit 6 is reserved here per spec Section 8.2.3.
+ * No masking or zeroing support.
+ * ==========================================================================
+ */
+
+void BX_CPP_AttrRegparmN(3) BX_CPU_C::top4mxb_execute(bxInstruction_c *i, bool a_signed, bool b_signed)
+{
+  unsigned tile_dst = i->dst();
+  check_tile(i, tile_dst);
+
+  const BxPackedAvxRegister &src1 = BX_READ_AVX_REG(i->src1()); // A (row)
+  const BxPackedAvxRegister &src2 = BX_READ_AVX_REG(i->src2()); // B (col)
+
+  Bit8u imm8 = i->Ib();
+  unsigned a_group = imm8 & 0x3;
+  unsigned b_group = (imm8 >> 3) & 0x3;
+
+  const AMX::SCALEDATA &bsr = BX_CPU_THIS_PTR amx->scaledata;
+
+  Bit8u src1_scales[16], src2_scales[16];
+  for (unsigned s=0; s < 16; s++) {
+    src1_scales[s] = bsr.scale[1].vmmubyte(s*4 + a_group); // A = upper BSR half
+    src2_scales[s] = bsr.scale[0].vmmubyte(s*4 + b_group); // B = lower BSR half
+  }
+
+  AMX::TILE *tdst = &(BX_CPU_THIS_PTR amx->tile[tile_dst]);
+
+  softfloat_status_t status = prepare_ne_softfloat_status_helper(false);
+
+  for (unsigned row=0; row < 16; row++) {
+    Bit32u src1_quad = src1.vmm32u(row);
+    Bit8u src1_scale = src1_scales[row];
+
+    for (unsigned col=0; col < 16; col++) {
+      Bit32u src2_quad = src2.vmm32u(col);
+      Bit8u src2_scale = src2_scales[col];
+
+      if (src1_scale == 0xFF || src2_scale == 0xFF) {
+        tdst->row[row].vmm32u(col) = float32_default_nan; // E8M0 NaN -> QNaN Indefinite
+        continue;
+      }
+
+      // Sum of 4 byte products, the signed ones being SX.XXXXXX and the
+      // unsigned ones XX.XXXXXX fixed-point: the implicit bias is 2^-6 per
+      // element in both cases, so the adjust is -12 for every sign variant.
+      Bit64s sop = 0;
+      for (unsigned k=0; k < 4; k++) {
+        Bit8u a_byte = (Bit8u)(src1_quad >> (k*8));
+        Bit8u b_byte = (Bit8u)(src2_quad >> (k*8));
+        Bit32s a = a_signed ? (Bit32s)(Bit8s) a_byte : (Bit32s) a_byte;
+        Bit32s b = b_signed ? (Bit32s)(Bit8s) b_byte : (Bit32s) b_byte;
+        sop += (Bit64s)(a * b);
+      }
+
+      int exp_adjust = -12 + (int) src1_scale + (int) src2_scale - 254;
+      float32 sop_fp32 = convert_fixpoint128_scaled_to_fp32_ftz_rne(sop, exp_adjust);
+
+      tdst->row[row].vmm32u(col) = mx_accumulate(tdst->row[row].vmm32u(col), sop_fp32, &status);
+    }
+  }
+
+  BX_CPU_THIS_PTR amx->set_tile_used(tile_dst);
+
+  BX_NEXT_INSTR(i);
+}
+
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBSUPS_TnnnWdqHdqIb(bxInstruction_c *i) { top4mxb_execute(i, true, false); }
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBUSPS_TnnnWdqHdqIb(bxInstruction_c *i) { top4mxb_execute(i, false, true); }
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP4MXBUUPS_TnnnWdqHdqIb(bxInstruction_c *i) { top4mxb_execute(i, false, false); }
+
+/* ==========================================================================
  * FP16 Rank-2 Outer Product (TOP2PHPS). No block scaling, no masking or
  * zeroing support per spec Section 8.3. MXCSR is neither consulted nor updated.
  * ==========================================================================
@@ -381,20 +455,5 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP2PHPS_TnnnWdqHdq(bxInstruction_c *i)
 
   BX_NEXT_INSTR(i);
 }
-
-/* ==========================================================================
- * Placeholders, not implemented yet
- * ==========================================================================
- */
-#define ACE2_NOT_IMPLEMENTED(HANDLER)                                       \
-  void BX_CPP_AttrRegparmN(1) BX_CPU_C:: HANDLER (bxInstruction_c *i)       \
-  {                                                                         \
-    BX_PANIC(("%s: not implemented", i->getIaOpcodeNameShort()));           \
-    BX_NEXT_INSTR(i);                                                       \
-  }
-
-ACE2_NOT_IMPLEMENTED(TOP4MXBSUPS_TnnnWdqHdqIb)
-ACE2_NOT_IMPLEMENTED(TOP4MXBUSPS_TnnnWdqHdqIb)
-ACE2_NOT_IMPLEMENTED(TOP4MXBUUPS_TnnnWdqHdqIb)
 
 #endif // BX_SUPPORT_AMX
