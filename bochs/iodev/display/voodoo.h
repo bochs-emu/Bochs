@@ -21,7 +21,7 @@
 #ifndef BX_IODEV_VOODOO_H
 #define BX_IODEV_VOODOO_H
 
-#define BANSHEE_TILED_FB 0
+#define BANSHEE_TILED_FB 1
 
 #define BX_VOODOO_THIS theVoodooDevice->
 #define BX_VOODOO_THIS_PTR theVoodooDevice

@@ -648,7 +648,10 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
   Bit16u index = 0;
   Bit32u value = 0;
   Bit64u offset;
-  unsigned ox, oy, pitch, x0, y0, x, y;
+#if BANSHEE_TILED_FB
+  unsigned pitch, x, y;
+#endif
+  unsigned ox, oy;
   Bit16s r = 0, g = 0, b = 0;
   Bit8u data[4], px;
   Bit16s Y[2];
@@ -663,13 +666,13 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
   if (v->banshee.overlay_tiled) {
     pitch = v->banshee.overlay.pitch & 0x7f;
     offset = (v->banshee.overlay.start - v->fbi.lfb_base) & v->fbi.mask;
-    x0 = offset & 0x7f;
-    y0 = (offset >> 7) & 0x1f;
+    x = offset & 0x7f;
+    y = (offset >> 7) & 0x1f;
     offset >>= 12;
-    x0 += ((offset % pitch) << 7);
-    y0 += ((offset / pitch) << 5);
-    x = (ox << 1) + x0;
-    y = oy + y0;
+    x += ((offset % pitch) << 7);
+    y += ((offset / pitch) << 5);
+    x += (ox << 1);
+    y += oy;
     offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
   }
   else
