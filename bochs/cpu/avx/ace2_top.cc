@@ -236,6 +236,96 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXBF4PS_TnnnWdqHdqIb(bxInstruction_c 
 }
 
 /* ==========================================================================
+ * MX INT4 Rank-8 Outer Products (TOP8FMXN[SS,SU,US,UU]PS). BSR-scaled, the
+ * scale format is E8M0 or E5M3 as selected by imm8 bit 6. No masking or
+ * zeroing support per spec Section 8.2.2.
+ * ==========================================================================
+ */
+
+// Rank-8 MX INT4 outer product subtile: 8 nibble pairs -> integer sum of
+// products -> scaled FP32 -> FP32 accumulate. Spec Section 8.2.2
+// "op8mxn_subtile". Unlike the MX FP4 and the ACE v1 MX FP8 products there is
+// no fixed-point correction: the implicit bias (_mxint_adjust) is 2^0 for INT4
+// in all four sign variants, the inputs being plain integers.
+static float32 op8mxn_subtile(float32 srcdest, Bit32u src1_dword, Bit8u src1_scale,
+                                               Bit32u src2_dword, Bit8u src2_scale,
+                                               bool a_signed, bool b_signed, bool e5m3,
+                                               softfloat_status_t *status)
+{
+  if (src1_scale == 0xFF || src2_scale == 0xFF)
+    return float32_default_nan; // NaN scale -> QNaN Indefinite
+
+  int sop = 0;
+
+  for (unsigned k=0; k < 8; k++) {
+    int a_nibble = (src1_dword >> (4*k)) & 0xF;
+    int b_nibble = (src2_dword >> (4*k)) & 0xF;
+    int a = (a_signed && (a_nibble & 0x8)) ? a_nibble - 16 : a_nibble;
+    int b = (b_signed && (b_nibble & 0x8)) ? b_nibble - 16 : b_nibble;
+    sop += a * b;
+  }
+
+  int mant1, mant2, exp1, exp2;
+  mx_scale_int_mantissa(src1_scale, e5m3, &mant1, &exp1);
+  mx_scale_int_mantissa(src2_scale, e5m3, &mant2, &exp2);
+
+  float32 sop_fp32;
+
+  if (mant1 && mant2)
+    sop_fp32 = convert_fixpoint128_scaled_to_fp32_ftz_rne((Bit64s) sop * mant1 * mant2, exp1 + exp2);
+  else
+    sop_fp32 = (sop < 0) ? 0x80000000 : 0; // an E5M3 zero scale suppresses the
+                                           // contribution, the zero keeps the
+                                           // sign of the sum of products
+  return mx_accumulate(srcdest, sop_fp32, status);
+}
+
+// FP32 tile: 16 rows x 16 columns
+void BX_CPP_AttrRegparmN(3) BX_CPU_C::top8fmxn_execute(bxInstruction_c *i, bool a_signed, bool b_signed)
+{
+  unsigned tile_dst = i->dst();
+  check_tile(i, tile_dst);
+
+  const BxPackedAvxRegister &src1 = BX_READ_AVX_REG(i->src1()); // A (row)
+  const BxPackedAvxRegister &src2 = BX_READ_AVX_REG(i->src2()); // B (col)
+
+  Bit8u imm8 = i->Ib();
+  unsigned a_group = imm8 & 0x3;
+  unsigned b_group = (imm8 >> 3) & 0x3;
+  bool e5m3 = (imm8 >> 6) & 0x1; // imm8 bits 2, 5 and 7 are reserved and ignored
+
+  const AMX::SCALEDATA &bsr = BX_CPU_THIS_PTR amx->scaledata;
+
+  Bit8u src1_scales[16], src2_scales[16];
+  for (unsigned s=0; s < 16; s++) {
+    src1_scales[s] = bsr.scale[1].vmmubyte(s*4 + a_group); // A = upper BSR half
+    src2_scales[s] = bsr.scale[0].vmmubyte(s*4 + b_group); // B = lower BSR half
+  }
+
+  AMX::TILE *tdst = &(BX_CPU_THIS_PTR amx->tile[tile_dst]);
+
+  softfloat_status_t status = prepare_ne_softfloat_status_helper(false);
+
+  for (unsigned row=0; row < 16; row++) {
+    for (unsigned col=0; col < 16; col++) {
+      tdst->row[row].vmm32u(col) = op8mxn_subtile(tdst->row[row].vmm32u(col),
+                                                    src1.vmm32u(row), src1_scales[row],
+                                                    src2.vmm32u(col), src2_scales[col],
+                                                    a_signed, b_signed, e5m3, &status);
+    }
+  }
+
+  BX_CPU_THIS_PTR amx->set_tile_used(tile_dst);
+
+  BX_NEXT_INSTR(i);
+}
+
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNSSPS_TnnnWdqHdqIb(bxInstruction_c *i) { top8fmxn_execute(i, true, true); }
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNSUPS_TnnnWdqHdqIb(bxInstruction_c *i) { top8fmxn_execute(i, true, false); }
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNUSPS_TnnnWdqHdqIb(bxInstruction_c *i) { top8fmxn_execute(i, false, true); }
+void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP8FMXNUUPS_TnnnWdqHdqIb(bxInstruction_c *i) { top8fmxn_execute(i, false, false); }
+
+/* ==========================================================================
  * FP16 Rank-2 Outer Product (TOP2PHPS). No block scaling, no masking or
  * zeroing support per spec Section 8.3. MXCSR is neither consulted nor updated.
  * ==========================================================================
@@ -303,10 +393,6 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::TOP2PHPS_TnnnWdqHdq(bxInstruction_c *i)
     BX_NEXT_INSTR(i);                                                       \
   }
 
-ACE2_NOT_IMPLEMENTED(TOP8FMXNSSPS_TnnnWdqHdqIb)
-ACE2_NOT_IMPLEMENTED(TOP8FMXNSUPS_TnnnWdqHdqIb)
-ACE2_NOT_IMPLEMENTED(TOP8FMXNUSPS_TnnnWdqHdqIb)
-ACE2_NOT_IMPLEMENTED(TOP8FMXNUUPS_TnnnWdqHdqIb)
 ACE2_NOT_IMPLEMENTED(TOP4MXBSUPS_TnnnWdqHdqIb)
 ACE2_NOT_IMPLEMENTED(TOP4MXBUSPS_TnnnWdqHdqIb)
 ACE2_NOT_IMPLEMENTED(TOP4MXBUUPS_TnnnWdqHdqIb)
