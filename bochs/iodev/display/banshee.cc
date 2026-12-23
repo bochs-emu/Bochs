@@ -647,7 +647,8 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
 {
   Bit16u index = 0;
   Bit32u value = 0;
-  unsigned ox, oy;
+  Bit64u offset;
+  unsigned ox, oy, pitch, x0, y0, x, y;
   Bit16s r = 0, g = 0, b = 0;
   Bit8u data[4], px;
   Bit16s Y[2];
@@ -658,8 +659,25 @@ Bit32u bx_banshee_c::get_overlay_pixel(unsigned xc, unsigned yc, Bit8u bpp)
   px = ox & 1;
   ox &= ~1;
   // the overlay address wraps at the end of the frame buffer
-  Bit64u offset = (Bit64u)(v->banshee.overlay.start & v->fbi.mask) + (ox << 1) +
-                  (Bit64u)oy * v->banshee.overlay.pitch;
+#if BANSHEE_TILED_FB
+  if (v->banshee.overlay_tiled) {
+    pitch = v->banshee.overlay.pitch & 0x7f;
+    offset = (v->banshee.overlay.start - v->fbi.lfb_base) & v->fbi.mask;
+    x0 = offset & 0x7f;
+    y0 = (offset >> 7) & 0x1f;
+    offset >>= 12;
+    x0 += ((offset % pitch) << 7);
+    y0 += ((offset / pitch) << 5);
+    x = (ox << 1) + x0;
+    y = oy + y0;
+    offset = v->fbi.lfb_base + (x & 127) + ((x >> 7) * 128 * 32) + ((y & 31) * 128) + (y >> 5) * pitch * 128 * 32;
+  }
+  else
+#endif
+  {
+    offset = (Bit64u)(v->banshee.overlay.start & v->fbi.mask) + (ox << 1) +
+                     (Bit64u)oy * v->banshee.overlay.pitch;
+  }
   for (unsigned i = 0; i < 4; i++) {
     data[i] = v->fbi.ram[(offset + i) & v->fbi.mask];
   }
