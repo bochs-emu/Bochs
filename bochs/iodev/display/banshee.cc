@@ -875,12 +875,21 @@ bool bx_banshee_c::update(void)
                   (yc <= v->banshee.overlay.y1) &&
                   chromakey_check(colour, bpp)) {
                 colour = get_overlay_pixel(xc, yc, bpp);
-                for (i = 0; i < info.bpp; i += 8) {
-                  *(tile_ptr2 + (i >> 3)) = (Bit8u)(colour >> i);
-                }
-              } else {
-                memcpy(tile_ptr2, vid_ptr2, (bpp >> 3));
               }
+              if (bpp == 16) {
+                index = (Bit16u)colour;
+                colour = MAKE_COLOUR(
+                  v->fbi.pen[index] & 0x0000ff, 8, info.blue_shift, info.blue_mask,
+                  v->fbi.pen[index] & 0x00ff00, 16, info.green_shift, info.green_mask,
+                  v->fbi.pen[index] & 0xff0000, 24, info.red_shift, info.red_mask);
+              }
+#ifdef BX_LITTLE_ENDIAN
+              memcpy(tile_ptr2, &colour, (bpp >> 3));
+#else
+              for (i = 0; i < info.bpp; i += 8) {
+                *(tile_ptr2 + (i >> 3)) = (Bit8u)(colour >> i);
+              }
+#endif
               if (!v->banshee.double_width || (xc & 1)) {
                 vid_ptr2 += (bpp >> 3);
               }
@@ -1863,8 +1872,20 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
     } else {
 #if BANSHEE_TILED_FB
       if (tiled_xy) {
-        x /= (v->banshee.disp_bpp >> 3);
-        w = len / (v->banshee.disp_bpp >> 3);
+        offset = start - v->fbi.lfb_base;
+        Bit16u x0 = offset & 0x7f;
+        Bit16u y0 = (offset >> 7) & 0x1f;
+        offset >>= 12;
+        x0 += ((offset % pitch) << 7);
+        y0 += ((offset / pitch) << 5);
+        if ((x >= x0) && (y >= y0)) {
+          x -= x0;
+          y -= y0;
+          x >>= 1;
+          w = len / 2;
+          if (w == 0) w = 1;
+          theVoodooVga->redraw_area(x, y, w, 1);
+        }
       } else
 #endif
       {
@@ -1879,9 +1900,9 @@ void bx_banshee_c::mem_write_linear(Bit32u offset, Bit64u value, unsigned len)
           x <<= 1;
           w <<= 1;
         }
+        if (w == 0) w = 1;
+        theVoodooVga->redraw_area(x, y, w, 1);
       }
-      if (w == 0) w = 1;
-      theVoodooVga->redraw_area(x, y, w, 1);
     }
   }
   BX_UNLOCK(render_mutex);
