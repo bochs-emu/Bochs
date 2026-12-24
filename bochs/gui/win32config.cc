@@ -692,6 +692,35 @@ void MainMenuSetTitle(HWND hDlg, const char *rcfile)
   SetWindowText(hDlg, title);
 }
 
+// hide the current page and remove the controls of the parameter list
+// must be called before the config changes, since unloading a plugin deletes
+// the parameter lists the controls are based on
+void CloseOptionsPage(HWND hDlg, edit_opts_t *opts)
+{
+  bx_list_c *list;
+
+  if (opts != NULL) {
+    if (!lstrcmp(opts->param, "#plugins")) {
+      ShowPluginCtrl(hDlg, false);
+    } else if (!lstrcmp(opts->param, "#logopts")) {
+      ShowLogOptions(hDlg, false, false);
+    } else {
+      ShowWindow(GetDlgItem(hDlg, IDNOPARATXT), SW_HIDE);
+      list = (bx_list_c*)SIM->get_param(opts->param);
+      if (list != NULL) {
+        if (list->get_size() > 0) {
+          ShowParamList(hDlg, 500, false, list);
+          ShowWindow(GetDlgItem(hDlg, IDAPPLY), SW_HIDE);
+          ShowWindow(GetDlgItem(hDlg, IDREVERT), SW_HIDE);
+          EnableWindow(GetDlgItem(hDlg, IDREVERT), TRUE);
+          RemoveParamList(hDlg, 500, list);
+          opts->init = false;
+        }
+      }
+    }
+  }
+}
+
 // update all initialized start menu pages after the config has changed
 void RefreshStartOptions(HWND hDlg)
 {
@@ -786,6 +815,8 @@ static BOOL CALLBACK MainMenuDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
                                            "", "bochsrc.bxrc", BX_PATHNAME_LEN);
           rcfile->set_extension("bxrc");
           if (AskFilename(hDlg, rcfile, NULL) > 0) {
+            CloseOptionsPage(hDlg, opts_ptr);
+            opts_ptr = NULL;
             SIM->reset_all_param();
             if (SIM->read_rc(rcfile->getptr()) >= 0) {
               MainMenuSetTitle(hDlg, rcfile->getptr());
@@ -814,26 +845,7 @@ static BOOL CALLBACK MainMenuDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
         case IDEDITBOX:
           if ((code == LBN_SELCHANGE) ||
               (code == LBN_DBLCLK)) {
-            if (opts_ptr != NULL) {
-              if (!lstrcmp(opts_ptr->param, "#plugins")) {
-                ShowPluginCtrl(hDlg, false);
-              } else if (!lstrcmp(opts_ptr->param, "#logopts")) {
-                ShowLogOptions(hDlg, false, false);
-              } else {
-                ShowWindow(GetDlgItem(hDlg, IDNOPARATXT), SW_HIDE);
-                list = (bx_list_c*)SIM->get_param(opts_ptr->param);
-                if (list != NULL) {
-                  if (list->get_size() > 0) {
-                    ShowParamList(hDlg, 500, false, list);
-                    ShowWindow(GetDlgItem(hDlg, IDAPPLY), SW_HIDE);
-                    ShowWindow(GetDlgItem(hDlg, IDREVERT), SW_HIDE);
-                    EnableWindow(GetDlgItem(hDlg, IDREVERT), TRUE);
-                    RemoveParamList(hDlg, 500, list);
-                    opts_ptr->init = false;
-                  }
-                }
-              }
-            }
+            CloseOptionsPage(hDlg, opts_ptr);
             optnum = SendMessage(GetDlgItem(hDlg, IDEDITBOX), LB_GETCURSEL, 0, 0);
             if (optnum < 0) {
               break;
@@ -906,6 +918,8 @@ static BOOL CALLBACK MainMenuDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
         case IDRESETCFG:
           if (MessageBox(hDlg, "Reset all options back to their factory defaults ?",
                          "Reset Configuration", MB_ICONEXCLAMATION | MB_YESNO) == IDYES) {
+            CloseOptionsPage(hDlg, opts_ptr);
+            opts_ptr = NULL;
             SIM->reset_all_param();
             RefreshStartOptions(hDlg);
           }
@@ -914,6 +928,8 @@ static BOOL CALLBACK MainMenuDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
           path[0] = 0;
           if (BrowseDir("Restore Bochs state from...", path) >= 0) {
             SetCurrentDirectory(path);
+            CloseOptionsPage(hDlg, opts_ptr);
+            opts_ptr = NULL;
             SIM->reset_all_param();
             SIM->get_param_bool(BXPN_RESTORE_FLAG)->set(1);
             SIM->get_param_string(BXPN_RESTORE_PATH)->set(path);
