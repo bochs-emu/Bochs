@@ -459,6 +459,7 @@ struct gf_channel
   Bit32u chroma_color_fmt;
   Bit32u chroma_color;
 
+  Bit32u patt_format;
   Bit32u patt_shape;
   bool patt_type_color;
   Bit32u patt_bg_color;
@@ -654,6 +655,7 @@ private:
 
   BX_GEFORCE_SMF void rop_mh_rop(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc);
 
+  BX_GEFORCE_SMF void patt_mh_format(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc);
   BX_GEFORCE_SMF void patt_mh_shape(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc);
   BX_GEFORCE_SMF void patt_mh_type_color(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc);
   BX_GEFORCE_SMF void patt_mh_bg_color(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc);
