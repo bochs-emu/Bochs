@@ -6432,6 +6432,11 @@ void bx_geforce_c::rop_mh_rop(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u 
 }
 
 
+void bx_geforce_c::patt_mh_format(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
+{
+  ch->patt_format = param;
+}
+
 void bx_geforce_c::patt_mh_shape(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
 {
   ch->patt_shape = param;
@@ -6454,8 +6459,13 @@ void bx_geforce_c::patt_mh_fg_color(gf_channel* ch, Bit32u cls, Bit32u method, B
 
 void bx_geforce_c::patt_mh_data_mono(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
 {
-  for (Bit32u i = 0; i < 32; i++)
-    ch->patt_data_mono[i + (method & 1) * 32] = 1 << (i ^ 7) & param;
+  if (ch->patt_format == 1) {
+    for (Bit32u i = 0; i < 32; i++)
+      ch->patt_data_mono[i + (method & 1) * 32] = 1 << (i ^ 7) & param;
+  } else { // patt_format == 2
+    for (Bit32u i = 0; i < 32; i++)
+      ch->patt_data_mono[i + (method & 1) * 32] = 1 << i & param;
+  }
 }
 
 void bx_geforce_c::patt_mh_data_color8(gf_channel* ch, Bit32u cls, Bit32u method, Bit32u param, Bit32u subc)
@@ -8872,6 +8882,7 @@ void bx_geforce_c::init_method_handlers()
 
   set_method_handler(0x0043, 0x0c0, &bx_geforce_c::rop_mh_rop);
 
+  set_method_handler(0x0044, 0x0c1, &bx_geforce_c::patt_mh_format);
   set_method_handler(0x0044, 0x0c2, &bx_geforce_c::patt_mh_shape);
   set_method_handler(0x0044, 0x0c3, &bx_geforce_c::patt_mh_type_color);
   set_method_handler(0x0044, 0x0c4, &bx_geforce_c::patt_mh_bg_color);
@@ -9282,7 +9293,12 @@ void bx_geforce_c::object_save(gf_channel* ch, Bit32u subc)
       word1 = (word1 & 0xFFF00000) | (ch->schs[subc].notifier >> 4);
     Bit32u word0 = ramin_read32(object);
     Bit8u cls8 = word0;
-    if (cls8 == 0x4a || cls8 == 0x4b) {
+    if (cls8 == 0x44 || cls8 == 0x18) {
+      if (BX_GEFORCE_THIS card_type < 0x40)
+        word1 = (word1 & 0xFFFFFFFC) | ch->patt_format;
+      else
+        word1 = (word1 & 0xFCFFFFFF) | (ch->patt_format << 24);
+    } else if (cls8 == 0x4a || cls8 == 0x4b) {
       if (BX_GEFORCE_THIS card_type < 0x40) {
         word0 = (word0 & 0xFFFC7FFF) | (ch->gdi_operation << 15);
         word1 = (word1 & 0xFFFFFFFC) | ch->gdi_mono_fmt;
@@ -9354,6 +9370,11 @@ void bx_geforce_c::object_load(gf_channel* ch, Bit32u subc)
       ch->s2d_ofs_src = BX_GEFORCE_THIS graph_offset0;
       ch->s2d_ofs_dst = BX_GEFORCE_THIS graph_offset0;
     }
+  } else if (cls8 == 0x44 || cls8 == 0x18) {
+    if (BX_GEFORCE_THIS card_type < 0x40)
+      ch->patt_format = word1 & 3;
+    else
+      ch->patt_format = (word1 >> 24) & 3;
   } else if (cls8 == 0x4a || cls8 == 0x4b) {
     if (BX_GEFORCE_THIS card_type < 0x40) {
       ch->gdi_operation = (word0 >> 15) & 7;
