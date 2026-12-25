@@ -2191,6 +2191,15 @@ Bit32u BX_CPU_C::VMenterLoadCheckGuestState(Bit64u *qualification)
     }
   }
 
+  if ((guest.interruptibility_state & 0x3) != 0 || guest.activity_state == BX_ACTIVITY_STATE_HLT) {
+    bool btf = (guest.ia32_debugctl_msr & 0x2) != 0;
+    bool bs = (guest.tmpDR6 & BX_DEBUG_SINGLE_STEP_BIT) != 0;
+    if (bs != ((guest.rflags & EFlagsTFMask) != 0 && !btf)) {
+      BX_ERROR(("VMENTER FAIL: VMCS guest pending debug exceptions BS bit inconsistent with RFLAGS.TF/IA32_DEBUGCTL.BTF"));
+      return VMX_VMEXIT_VMENTRY_FAILURE_GUEST_STATE;
+    }
+  }
+
   if (VMENTRY_INJECTING_EVENT(vm->vmentry_interr_info)) {
     unsigned event_type = (vm->vmentry_interr_info >> 8) & 7;
     unsigned vector = vm->vmentry_interr_info & 0xff;
