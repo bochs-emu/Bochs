@@ -129,6 +129,7 @@ class cdrom_base_c;
 #define BX_PCI_ADVOPT_NOAGP     0x08
 #define BX_PCI_ADVOPT_NOFDC     0x10
 #define BX_PCI_ADVOPT_ICH7IDE   0x20
+#define BX_PCI_ADVOPT_NOPIT     0x40
 
 enum {
   BX_PCI_BAR_TYPE_NONE = 0,
@@ -235,7 +236,8 @@ public:
 class BOCHSAPI bx_pit_stub_c : public bx_devmodel_c {
 public:
   virtual void enable_irq(bool enabled) {
-    STUBFUNC(pit, enable_irq);
+    // The user might have used the "advopts=nopit" option,
+    //  so just return.
   }
 };
 
