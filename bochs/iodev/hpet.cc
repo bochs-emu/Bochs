@@ -264,9 +264,7 @@ void bx_hpet_c::reset(unsigned type)
   s.hpet_reference_time = BX_CONST64(0);
   s.config = BX_CONST64(0);
   s.isr = 0;
-#if BX_SUPPORT_PIT8254  
   DEV_pit_enable_irq(1);
-#endif
   DEV_cmos_enable_irq(1);
 }
 
@@ -558,15 +556,11 @@ void bx_hpet_c::write_aligned(bx_phy_address address, Bit32u value, bool trailin
          * when HPET is in legacy mode */
         if (activating_bit(old_val, new_val, HPET_CFG_LEGACY)) {
           BX_INFO(("Entering legacy mode"));
-#if BX_SUPPORT_PIT8254
           DEV_pit_enable_irq(0);
-#endif
           DEV_cmos_enable_irq(0);
         } else if (deactivating_bit(old_val, new_val, HPET_CFG_LEGACY)) {
           BX_INFO(("Leaving legacy mode"));
-#if BX_SUPPORT_PIT8254
           DEV_pit_enable_irq(1);
-#endif
           DEV_cmos_enable_irq(1);
         }
         break;

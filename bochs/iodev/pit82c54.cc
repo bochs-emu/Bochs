@@ -48,9 +48,6 @@
 #define BX_PLUGGABLE
 
 #include "iodev.h"
-
-#if BX_SUPPORT_PIT8254
-
 #include "pit82c54.h"
 
 #include "bx_debug/debug.h"
@@ -986,5 +983,3 @@ void pit_82C54::set_OUT_handler(Bit8u counternum, void *this_ptr, out_handler_t 
   counter[counternum].out_this_ptr = this_ptr;
   counter[counternum].out_handler = outh;
 }
-
-#endif  // BX_SUPPORT_PIT8254

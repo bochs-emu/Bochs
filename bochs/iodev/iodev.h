@@ -129,6 +129,7 @@ class cdrom_base_c;
 #define BX_PCI_ADVOPT_NOAGP     0x08
 #define BX_PCI_ADVOPT_NOFDC     0x10
 #define BX_PCI_ADVOPT_ICH7IDE   0x20
+#define BX_PCI_ADVOPT_NOPIT     0x40
 
 enum {
   BX_PCI_BAR_TYPE_NONE = 0,
@@ -232,14 +233,13 @@ public:
   }
 };
 
-#if BX_SUPPORT_PIT8254  
 class BOCHSAPI bx_pit_stub_c : public bx_devmodel_c {
 public:
   virtual void enable_irq(bool enabled) {
-    STUBFUNC(pit, enable_irq);
+    // The user might have used the "advopts=nopit" option,
+    //  so just return.
   }
 };
-#endif
 
 class BOCHSAPI bx_dma_stub_c : public bx_devmodel_c {
 public:
@@ -322,7 +322,6 @@ public:
   }
 };
 
-#if BX_SUPPORT_PIT8254  
 class BOCHSAPI bx_speaker_stub_c : public bx_devmodel_c {
 public:
   virtual void beep_on(float frequency) {
@@ -333,7 +332,6 @@ public:
   }
   virtual void set_line(bool level) {}
 };
-#endif
 
 #if BX_SUPPORT_PCI
 class BOCHSAPI bx_pci2isa_stub_c : public bx_pci_device_c {
@@ -481,10 +479,8 @@ public:
   bx_dma_stub_c     *pluginDmaDevice;
   bx_hard_drive_stub_c *pluginHardDrive;
   bx_pic_stub_c     *pluginPicDevice;
-#if BX_SUPPORT_PIT8254  
   bx_pit_stub_c     *pluginPitDevice;
   bx_speaker_stub_c *pluginSpeaker;
-#endif
   bx_vga_stub_c     *pluginVgaDevice;
 #if BX_SUPPORT_IODEBUG
   bx_iodebug_stub_c *pluginIODebug;
@@ -511,10 +507,8 @@ public:
   bx_dma_stub_c  stubDma;
   bx_hard_drive_stub_c stubHardDrive;
   bx_pic_stub_c  stubPic;
-#if BX_SUPPORT_PIT8254
   bx_pit_stub_c  stubPit;
   bx_speaker_stub_c stubSpeaker;
-#endif
   bx_vga_stub_c  stubVga;
 #if BX_SUPPORT_IODEBUG
   bx_iodebug_stub_c stubIODebug;
