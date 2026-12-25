@@ -145,6 +145,15 @@ libbx_pit.la: pit82c54.lo pit.lo
 libbx_serial.la: serial.lo serial_raw.lo
 	$(LIBTOOL) --mode=link --tag CXX $(CXX) $(LDFLAGS) -module serial.lo serial_raw.lo -o libbx_serial.la -rpath $(PLUGIN_PATH)
 
+# the AHCI ATAPI device uses the SCSI device of the USB mass storage device
+libbx_ahci.la: ahci.lo usb/scsi_device.lo
+	$(LIBTOOL) --mode=link --tag CXX $(CXX) $(LDFLAGS) -module ahci.lo usb/scsi_device.lo -o libbx_ahci.la -rpath $(PLUGIN_PATH)
+
+usb/scsi_device.lo: usb/scsi_device.@CPP_SUFFIX@ usb/scsi_device.h
+	cd usb @COMMAND_SEPARATOR@
+	$(MAKE) scsi_device.lo
+	@CD_UP_ONE@
+
 #### building DLLs for win32 (Cygwin and MinGW/MSYS)
 bx_%.dll: %.o
 	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(WIN32_DLL_IMPORT_LIBRARY)
@@ -171,6 +180,14 @@ bx_serial.dll: serial.o serial_raw.o
 bx_floppy.dll: floppy.o
 	@LINK_DLL@ floppy.o $(WIN32_DLL_IMPORT_LIBRARY) $(FDC_LINK_OPTS@LINK_VAR@)
 
+bx_ahci.dll: ahci.o usb/scsi_device.o
+	@LINK_DLL@ ahci.o usb/scsi_device.o $(WIN32_DLL_IMPORT_LIBRARY)
+
+usb/scsi_device.o: usb/scsi_device.@CPP_SUFFIX@ usb/scsi_device.h
+	cd usb @COMMAND_SEPARATOR@
+	$(MAKE) scsi_device.o
+	@CD_UP_ONE@
+
 @EXT_MSVC_DLL_RULES@
 
 ##### end DLL section
@@ -191,6 +208,11 @@ dist-clean: clean
 # and then again with an identical .lo rule.  The .lo rules are used when
 # building plugins.
 ###########################################
+ahci.o: ahci.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
+ ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
+ ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
+ ../gui/gui.h ../pc_system.h pci.h ahci.h hdimage/hdimage.h hdimage/cdrom.h \
+ usb/scsi_device.h
 acpi.o: acpi.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
  ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
@@ -338,6 +360,11 @@ unmapped.o: unmapped.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h \
 virt_timer.o: virt_timer.@CPP_SUFFIX@ ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../gui/siminterface.h ../gui/paramtree.h \
  ../param_names.h virt_timer.h ../pc_system.h
+ahci.lo: ahci.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
+ ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
+ ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
+ ../gui/gui.h ../pc_system.h pci.h ahci.h hdimage/hdimage.h hdimage/cdrom.h \
+ usb/scsi_device.h
 acpi.lo: acpi.@CPP_SUFFIX@ iodev.h ../bochs.h ../config.h ../osdep.h ../logio.h \
  ../misc/bswap.h ../plugin.h ../extplugin.h ../param_names.h \
  ../memory/memory-bochs.h ../gui/siminterface.h ../gui/paramtree.h \
