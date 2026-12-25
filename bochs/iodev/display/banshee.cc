@@ -66,7 +66,6 @@
 // - full AGP support
 
 // FIXME:
-// - Display errors in 16 bpp mode after leaving 3D mode
 // - Display errors in 16 bpp mode with debug messages turned on (timing issue)
 // - Bochs crashes on Windows host (MSVC in some cases, MSYS2 64-bit build also
 //   reported, but not yet reproduced)
@@ -1443,7 +1442,6 @@ void bx_banshee_c::write(Bit32u address, Bit32u value, unsigned io_len)
           BX_INFO(("3D overlay mode enabled"));
           v->vtimer_running = 1;
         } else if ((v->banshee.io[reg] & 0x180) == 0x180) {
-          BX_ERROR(("Desktop / overlay mode not yet complete"));
           v->banshee.overlay.format = (v->banshee.io[reg] >> 21) & 0x07;
         }
       }
@@ -4213,15 +4211,23 @@ void bx_banshee_c::debug_dump(int argc, char **argv)
     } else {
       dbg_printf("Voodoo3 %s adapter\n\n", is_agp ? "AGP":"PCI");
     }
-    dbg_printf("current mode : %u x %u x %u ", v->fbi.width,
+    dbg_printf("Current mode : %u x %u x %u ", v->fbi.width,
                v->fbi.height, v->banshee.disp_bpp);
     if ((v->banshee.io[io_vidProcCfg] & 0x180) == 0x080) {
       dbg_printf("(2D desktop mode)\n");
+    } else if ((v->banshee.io[io_vidProcCfg] & 0x180) == 0x180) {
+      dbg_printf("(Desktop / overlay mode)\n");
     } else if ((v->banshee.io[io_vidProcCfg] & 0x180) == 0x100) {
       dbg_printf("(3D overlay mode)\n");
     } else {
       dbg_printf("\n");
     }
+    dbg_printf("Start addresses:\n");
+    dbg_printf("Desktop:         0x%08x\n", v->banshee.io[io_vidDesktopStartAddr]);
+    dbg_printf("Tiled memory:    0x%08x\n", v->fbi.lfb_base);
+    dbg_printf("3D display:      0x%08x\n", v->fbi.rgboffs[0]);
+    dbg_printf("3D draw buffer:  0x%08x\n", v->fbi.rgboffs[1]);
+    dbg_printf("3D depth buffer: 0x%08x\n", v->fbi.auxoffs);
     if (argc > 0) {
       dbg_printf("\nAdditional options not supported\n");
     }
