@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2019  The Bochs Project
+//  Copyright (C) 2019-2026  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -44,7 +44,8 @@ Bit32u BX_CPU_C::FastRepMOVSB(unsigned srcSeg, Bit32u srcOff, unsigned dstSeg, B
   else {
     if (!(srcSegPtr->cache.valid & SegAccessROK))
       return 0;
-    if ((srcOff | 0xfff) > srcSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from srcOff
+    if ((Bit64u(srcOff) + 0xfff) > srcSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrSrc = get_laddr32(srcSeg, srcOff);
@@ -57,7 +58,8 @@ Bit32u BX_CPU_C::FastRepMOVSB(unsigned srcSeg, Bit32u srcOff, unsigned dstSeg, B
   else {
     if (!(dstSegPtr->cache.valid & SegAccessWOK))
       return 0;
-    if ((dstOff | 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrDst = get_laddr32(dstSeg, dstOff);
@@ -127,7 +129,8 @@ Bit32u BX_CPU_C::FastRepSTOSB(unsigned dstSeg, Bit32u dstOff, Bit8u val, Bit32u 
   else {
     if (!(dstSegPtr->cache.valid & SegAccessWOK))
       return 0;
-    if ((dstOff | 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrDst = get_laddr32(dstSeg, dstOff);
@@ -179,7 +182,8 @@ Bit32u BX_CPU_C::FastRepSTOSW(unsigned dstSeg, Bit32u dstOff, Bit16u val, Bit32u
   else {
     if (!(dstSegPtr->cache.valid & SegAccessWOK))
       return 0;
-    if ((dstOff | 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrDst = get_laddr32(dstSeg, dstOff);
@@ -231,7 +235,8 @@ Bit32u BX_CPU_C::FastRepSTOSD(unsigned dstSeg, Bit32u dstOff, Bit32u val, Bit32u
   else {
     if (!(dstSegPtr->cache.valid & SegAccessWOK))
       return 0;
-    if ((dstOff | 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrDst = get_laddr32(dstSeg, dstOff);
