@@ -99,15 +99,13 @@ fpatan.o: fpatan.@CPP_SUFFIX@ ../softfloat3e/include/softfloat.h \
  ../softfloat3e/include/softfloat_types.h ../../config.h \
  ../softfloat3e/include/softfloat-extra.h \
  ../softfloat3e/include/internals.h fpu_trans.h softfloat-specialize.h \
- ../softfloat3e/include/softfloat_types.h softfloat-helpers.h fpu_constant.h \
+ ../softfloat3e/include/softfloat_types.h fpu_constant.h \
  fpatan_constants.h
 fprem.o: fprem.@CPP_SUFFIX@ fpu_trans.h ../softfloat3e/include/softfloat.h \
  ../softfloat3e/include/softfloat_types.h ../../config.h \
  ../softfloat3e/include/softfloat-extra.h \
  ../softfloat3e/include/internals.h softfloat-specialize.h \
  ../softfloat3e/include/softfloat_types.h softfloat-helpers.h \
- ../softfloat3e/include/primitives.h \
- ../softfloat3e/include/primitiveTypes.h \
  ../softfloat3e/include/specialize.h ../softfloat3e/include/softfloat.h \
  ../wide_int.h
 fpu.o: fpu.@CPP_SUFFIX@ ../../bochs.h ../../config.h ../../osdep.h ../../logio.h \
@@ -224,6 +222,5 @@ fyl2x.o: fyl2x.@CPP_SUFFIX@ fpu_trans.h ../softfloat3e/include/softfloat.h \
  ../softfloat3e/include/softfloat_types.h ../../config.h \
  ../softfloat3e/include/softfloat-extra.h \
  ../softfloat3e/include/internals.h softfloat-specialize.h \
- ../softfloat3e/include/softfloat_types.h softfloat-helpers.h \
- ../softfloat3e/include/primitives.h \
- ../softfloat3e/include/primitiveTypes.h fyl2x_constants.h
+ ../softfloat3e/include/softfloat_types.h \
+ fyl2x_constants.h
