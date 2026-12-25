@@ -540,6 +540,7 @@ mouse: enabled=0
 #  subsystem of the i440BX chipset.
 #  If PCI is enabled, the 'nofdc' option disables the FDC if no floppy drive
 #  is configured.
+#  If PCI is enabled, the 'nopit' option disables the Legacy PIT 8253/4 Timer.
 #  The option 'ich7ide' makes the PCI IDE controller report the ICH7 IDE
 #  device ID instead of the PIIX3/PIIX4 one (required by Mac OS X guests,
 #  which have no PIIX IDE driver). The controller still works in the legacy
