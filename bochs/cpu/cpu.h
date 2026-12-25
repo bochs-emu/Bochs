@@ -6249,9 +6249,7 @@ public: // for now...
   BX_SMF BX_CPP_INLINE bool long64_mode(void);
   BX_SMF BX_CPP_INLINE unsigned get_cpu_mode(void);
 
-#if BX_SUPPORT_ALIGNMENT_CHECK && BX_CPU_LEVEL >= 4
   BX_SMF BX_CPP_INLINE bool alignment_check(void);
-#endif
 #if BX_SUPPORT_AVX && BX_SUPPORT_ALIGNMENT_CHECK
   BX_SMF BX_CPP_INLINE void ignore_alignment_check(void);
   BX_SMF BX_CPP_INLINE bool is_alignment_check_ignored(void);
@@ -7118,12 +7116,14 @@ BX_CPP_INLINE unsigned BX_CPU_C::get_cpu_mode(void)
   return (BX_CPU_THIS_PTR cpu_mode);
 }
 
-#if BX_SUPPORT_ALIGNMENT_CHECK && BX_CPU_LEVEL >= 4
 BX_CPP_INLINE bool BX_CPU_C::alignment_check(void)
 {
+#if BX_SUPPORT_ALIGNMENT_CHECK && BX_CPU_LEVEL >= 4
   return BX_CPU_THIS_PTR alignment_check_mask;
-}
+#else
+  return false;
 #endif
+}
 
 #if BX_SUPPORT_AVX && BX_SUPPORT_ALIGNMENT_CHECK
 // suppress #AC generation for the rest of the current instruction
