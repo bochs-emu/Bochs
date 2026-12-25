@@ -24,18 +24,42 @@ these four paragraphs for those parts of this code that are retained.
  * ==========================================================================*/
 
 #include "fpu_trans.h"
-#define USE_estimateDiv128To64
-#include "softfloat-helpers.h"
 
 #include "../softfloat3e/include/specialize.h"  // for softfloat_propagateNaNExtF80UI
 
 #include "../wide_int.h"
 
+/*----------------------------------------------------------------------------
+| Returns an approximation to the 64-bit integer quotient obtained by dividing
+| the 128-bit value `a' by `b'.  The divisor `b' must be at least 2^63.  If q
+| is the exact quotient truncated toward zero, the approximation returned lies
+| between q and q + 2 inclusive.  If the exact quotient q is larger than 64
+| bits, the maximum positive 64-bit unsigned integer is returned.
+*----------------------------------------------------------------------------*/
+
+static Bit64u estimateDiv128To64(Bit128u a, Bit64u b)
+{
+    Bit128u rem;
+    Bit64u a0 = GET128H(a), b0, rem0;
+    Bit64u z;
+    if (b <= a0) return BX_CONST64(0xFFFFFFFFFFFFFFFF);
+    b0 = b>>32;
+    z = (b0<<32 <= a0) ? BX_CONST64(0xFFFFFFFF00000000) : (a0 / b0)<<32;
+    rem = a - (Bit128u) b * z;
+    while ((Bit64s) GET128H(rem) < 0) {
+        z -= BX_CONST64(0x100000000);
+        rem += (Bit128u) b << 32;
+    }
+    rem0 = (Bit64u) (rem >> 32);
+    z |= (b0<<32 <= rem0) ? 0xFFFFFFFF : rem0 / b0;
+    return z;
+}
+
 /* executes single exponent reduction cycle */
 static Bit64u remainder_kernel(Bit64u aSig, Bit64u bSig, int expDiff, Bit64u *zSig)
 {
     Bit128u a = (Bit128u) aSig << expDiff;
-    Bit64u q = estimateDiv128To64(GET128H(a), GET128L(a), bSig);
+    Bit64u q = estimateDiv128To64(a, bSig);
     Bit128u z = a - (Bit128u) q * bSig;
     while ((Bit64s) GET128H(z) < 0) {
         --q;
