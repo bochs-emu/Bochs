@@ -232,12 +232,14 @@ public:
   }
 };
 
+#if BX_SUPPORT_PIT8254  
 class BOCHSAPI bx_pit_stub_c : public bx_devmodel_c {
 public:
   virtual void enable_irq(bool enabled) {
     STUBFUNC(pit, enable_irq);
   }
 };
+#endif
 
 class BOCHSAPI bx_dma_stub_c : public bx_devmodel_c {
 public:
@@ -477,7 +479,9 @@ public:
   bx_dma_stub_c     *pluginDmaDevice;
   bx_hard_drive_stub_c *pluginHardDrive;
   bx_pic_stub_c     *pluginPicDevice;
+#if BX_SUPPORT_PIT8254  
   bx_pit_stub_c     *pluginPitDevice;
+#endif
   bx_speaker_stub_c *pluginSpeaker;
   bx_vga_stub_c     *pluginVgaDevice;
 #if BX_SUPPORT_IODEBUG
@@ -505,7 +509,9 @@ public:
   bx_dma_stub_c  stubDma;
   bx_hard_drive_stub_c stubHardDrive;
   bx_pic_stub_c  stubPic;
+#if BX_SUPPORT_PIT8254  
   bx_pit_stub_c  stubPit;
+#endif
   bx_speaker_stub_c stubSpeaker;
   bx_vga_stub_c  stubVga;
 #if BX_SUPPORT_IODEBUG

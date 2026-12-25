@@ -24,6 +24,9 @@
 #define BX_PLUGGABLE
 
 #include "iodev.h"
+
+#if BX_SUPPORT_PIT8254
+
 #include "pit.h"
 #include "virt_timer.h"
 #include "speaker.h"
@@ -476,3 +479,5 @@ void bx_pit_c::debug_dump(int argc, char **argv)
   }
 }
 #endif
+
+#endif // BX_SUPPORT_PIT8254

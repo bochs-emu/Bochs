@@ -95,7 +95,9 @@ void bx_devices_c::init_stubs()
   pluginDmaDevice = &stubDma;
   pluginHardDrive = &stubHardDrive;
   pluginPicDevice = &stubPic;
+#if BX_SUPPORT_PIT8254
   pluginPitDevice = &stubPit;
+#endif
   pluginSpeaker = &stubSpeaker;
   pluginVgaDevice = &stubVga;
 #if BX_SUPPORT_IODEBUG
@@ -263,7 +265,9 @@ void bx_devices_c::init(BX_MEM_C *newmem)
   PLUG_load_plugin(cmos, PLUGTYPE_CORE);
   PLUG_load_plugin(dma, PLUGTYPE_CORE);
   PLUG_load_plugin(pic, PLUGTYPE_CORE);
+#if BX_SUPPORT_PIT8254
   PLUG_load_plugin(pit, PLUGTYPE_CORE);
+#endif
   if (pluginVgaDevice == &stubVga) {
     PLUG_load_plugin_var(BX_PLUGIN_VGA, PLUGTYPE_VGA);
   }
