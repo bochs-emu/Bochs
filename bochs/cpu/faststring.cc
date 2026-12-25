@@ -274,4 +274,36 @@ Bit32u BX_CPU_C::FastRepSTOSD(bx_address laddrDst, Bit32u val, Bit32u count)
 
   return count;
 }
+
+#if BX_SUPPORT_X86_64
+Bit32u BX_CPU_C::FastRepSTOSQ(bx_address laddrDst, Bit64u val, Bit32u count)
+{
+  Bit8u *hostAddrDst = v2h_write_byte(laddrDst, USER_PL);
+  // Check that native host access was not vetoed for that page
+  if (!hostAddrDst) return 0;
+
+  assert(! BX_CPU_THIS_PTR get_DF());
+
+  // See how many qwords can fit in the rest of this page.
+  Bit32u qwordsFitDst = (0x1000 - PAGE_OFFSET(laddrDst)) >> 3;
+
+  // Restrict qword count to the number that will fit in either
+  // source or dest pages.
+  if (count > qwordsFitDst)
+    count = qwordsFitDst;
+  if (count > bx_pc_system.getNumCpuTicksLeftNextEvent())
+    count = bx_pc_system.getNumCpuTicksLeftNextEvent();
+
+  // If after all the restrictions, there is anything left to do...
+  if (count) {
+    // Transfer data directly using host addresses
+    for (unsigned j=0; j<count; j++) {
+      WriteHostQWordToLittleEndian((Bit64u*)hostAddrDst, val);
+      hostAddrDst += 8;
+    }
+  }
+
+  return count;
+}
+#endif
 #endif
