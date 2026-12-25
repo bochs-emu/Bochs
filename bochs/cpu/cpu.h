@@ -5797,11 +5797,15 @@ public: // for now...
   BX_SMF Bit32u FastRepSTOSW(bx_address laddrDst, Bit16u val, Bit32u  wordCount);
   BX_SMF Bit32u FastRepSTOSD(bx_address laddrDst, Bit32u val, Bit32u dwordCount);
 
-  BX_SMF Bit32u FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepINSW(unsigned dstSeg, Bit32u dstOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepINSW(bx_address laddrDst, Bit16u port, Bit32u wordCount);
   BX_SMF Bit32u FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepOUTSW(bx_address laddrSrc, Bit16u port, Bit32u wordCount);
 
-  BX_SMF Bit32u FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepINSW_DF(unsigned dstSeg, Bit32u dstOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepINSW_DF(bx_address laddrDst, Bit16u port, Bit32u wordCount);
   BX_SMF Bit32u FastRepOUTSW_DF(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepOUTSW_DF(bx_address laddrSrc, Bit16u port, Bit32u wordCount);
 #endif
 
   BX_SMF void repeat(bxInstruction_c *i, BxRepIterationPtr_tR execute) BX_CPP_AttrRegparmN(2);

@@ -82,7 +82,7 @@ Changes after Bochs 3.1:
 - RAO-INT: AADD/AAND/AOR/AXOR checked for non-WB memory type #GP only after the read access was done (device read side effects for MMIO), check it before any memory access
 - REP_MOVSW/D/Q: Each MOVSD or MOVSQ iteration must read one complete source dword or qword before writing it to the destination. Do not allow copying partial words/dword/qwords.
 - REP_MOVS/REP_STOS/REP_INSW/REP_OUTSW: fast string path could access memory beyond the segment limit when segment base is not 4K aligned
-- REP_MOVSB/REP_MOVSD/REP_STOSB: fixed assertion failure with 32-bit address size in 64-bit mode (fast string path)
+- REP_MOVSB/REP_MOVSD/REP_STOSB/REP_INSW/REP_OUTSW: fixed assertion failure with 32-bit address size in 64-bit mode (fast string path)
 - AVX: Fixed order of unmasked exceptions handling in VDPPS instruction. VDPPS must determine SIMD floating-point exceptions separately for each multiply and add operation in execution order.
 - x86-64: implement ENTER and LEAVE instructions with OperandSize=16 and StackSize=64
 - x86-64: in 64-bit mode IRETD / IRET to the same level also pops SS:RSP

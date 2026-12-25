@@ -37,17 +37,17 @@
 //
 
 #if BX_SUPPORT_REPEAT_SPEEDUPS
-// Counting upward (EFLAGS.DF=0)
-Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
+// Counting upward (EFLAGS.DF=0), counting downward is handled by the _DF version
+Bit32u BX_CPU_C::FastRepINSW(unsigned dstSeg, Bit32u dstOff, Bit16u port, Bit32u wordCount)
 {
-  Bit32u wordsFitDst;
-  Bit8u *hostAddrDst;
-  unsigned count;
+  if (BX_CPU_THIS_PTR get_DF())
+    return FastRepINSW_DF(dstSeg, dstOff, port, wordCount);
+
   bx_address laddrDst;
 
   BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
 
-  bx_segment_reg_t *dstSegPtr = &BX_CPU_THIS_PTR sregs[BX_SEG_REG_ES];
+  bx_segment_reg_t *dstSegPtr = &BX_CPU_THIS_PTR sregs[dstSeg];
   if (dstSegPtr->cache.valid & SegAccessWOK4G) {
     laddrDst = dstOff;
   }
@@ -58,8 +58,20 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
     if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
-    laddrDst = get_laddr32(BX_SEG_REG_ES, dstOff);
+    laddrDst = get_laddr32(dstSeg, dstOff);
   }
+
+  return FastRepINSW(laddrDst, port, wordCount);
+}
+
+Bit32u BX_CPU_C::FastRepINSW(bx_address laddrDst, Bit16u port, Bit32u wordCount)
+{
+  if (BX_CPU_THIS_PTR get_DF())
+    return FastRepINSW_DF(laddrDst, port, wordCount);
+
+  Bit32u wordsFitDst;
+  Bit8u *hostAddrDst;
+  unsigned count;
 
   // check that the address is word aligned
   if (laddrDst & 1) return 0;
@@ -105,16 +117,13 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
 }
 
 // Counting downward (EFLAGS.DF=1), bulk IO acceleration is not supported
-Bit32u BX_CPU_C::FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount)
+Bit32u BX_CPU_C::FastRepINSW_DF(unsigned dstSeg, Bit32u dstOff, Bit16u port, Bit32u wordCount)
 {
-  Bit32u wordsFitDst;
-  Bit8u *hostAddrDst;
-  unsigned count;
   bx_address laddrDst;
 
   BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
 
-  bx_segment_reg_t *dstSegPtr = &BX_CPU_THIS_PTR sregs[BX_SEG_REG_ES];
+  bx_segment_reg_t *dstSegPtr = &BX_CPU_THIS_PTR sregs[dstSeg];
   if (dstSegPtr->cache.valid & SegAccessWOK4G) {
     laddrDst = dstOff;
   }
@@ -126,8 +135,17 @@ Bit32u BX_CPU_C::FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount)
     if (dstOff < 0xffe || (Bit64u(dstOff) + 1) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
-    laddrDst = get_laddr32(BX_SEG_REG_ES, dstOff);
+    laddrDst = get_laddr32(dstSeg, dstOff);
   }
+
+  return FastRepINSW_DF(laddrDst, port, wordCount);
+}
+
+Bit32u BX_CPU_C::FastRepINSW_DF(bx_address laddrDst, Bit16u port, Bit32u wordCount)
+{
+  Bit32u wordsFitDst;
+  Bit8u *hostAddrDst;
+  unsigned count;
 
   // check that the address is word aligned
   if (laddrDst & 1) return 0;
@@ -161,12 +179,12 @@ Bit32u BX_CPU_C::FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount)
   return 0;
 }
 
-// Counting upward (EFLAGS.DF=0)
+// Counting upward (EFLAGS.DF=0), counting downward is handled by the _DF version
 Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount)
 {
-  Bit32u wordsFitSrc;
-  Bit8u *hostAddrSrc;
-  unsigned count;
+  if (BX_CPU_THIS_PTR get_DF())
+    return FastRepOUTSW_DF(srcSeg, srcOff, port, wordCount);
+
   bx_address laddrSrc;
 
   BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
@@ -184,6 +202,18 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
 
     laddrSrc = get_laddr32(srcSeg, srcOff);
   }
+
+  return FastRepOUTSW(laddrSrc, port, wordCount);
+}
+
+Bit32u BX_CPU_C::FastRepOUTSW(bx_address laddrSrc, Bit16u port, Bit32u wordCount)
+{
+  if (BX_CPU_THIS_PTR get_DF())
+    return FastRepOUTSW_DF(laddrSrc, port, wordCount);
+
+  Bit32u wordsFitSrc;
+  Bit8u *hostAddrSrc;
+  unsigned count;
 
   // check that the address is word aligned
   if (laddrSrc & 1) return 0;
@@ -231,9 +261,6 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
 // Counting downward (EFLAGS.DF=1), bulk IO acceleration is not supported
 Bit32u BX_CPU_C::FastRepOUTSW_DF(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount)
 {
-  Bit32u wordsFitSrc;
-  Bit8u *hostAddrSrc;
-  unsigned count;
   bx_address laddrSrc;
 
   BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
@@ -252,6 +279,15 @@ Bit32u BX_CPU_C::FastRepOUTSW_DF(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bi
 
     laddrSrc = get_laddr32(srcSeg, srcOff);
   }
+
+  return FastRepOUTSW_DF(laddrSrc, port, wordCount);
+}
+
+Bit32u BX_CPU_C::FastRepOUTSW_DF(bx_address laddrSrc, Bit16u port, Bit32u wordCount)
+{
+  Bit32u wordsFitSrc;
+  Bit8u *hostAddrSrc;
+  unsigned count;
 
   // check that the address is word aligned
   if (laddrSrc & 1) return 0;
@@ -425,10 +461,13 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::INSW32_YwDX(bxInstruction_c *i)
   {
     Bit32u wordCount = ECX;
     BX_ASSERT(wordCount > 0);
-    if (BX_CPU_THIS_PTR get_DF())
-      wordCount = FastRepINSW_DF(edi, DX, wordCount);
-    else
+#if BX_SUPPORT_X86_64
+    if (long64_mode()) // segment base and limit are ignored in 64-bit mode, except FS/GS base
       wordCount = FastRepINSW(edi, DX, wordCount);
+    else
+#endif
+      wordCount = FastRepINSW(BX_SEG_REG_ES, edi, DX, wordCount);
+
     if (wordCount) {
       // Decrement the ticks count by the number of iterations, minus
       // one, since the main cpu loop will decrement one.  Also,
@@ -677,10 +716,13 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::OUTSW32_DXXw(bxInstruction_c *i)
    */
   if (i->repUsedL() && !BX_CPU_THIS_PTR async_event) {
     Bit32u wordCount = ECX;
-    if (BX_CPU_THIS_PTR get_DF())
-      wordCount = FastRepOUTSW_DF(i->seg(), esi, DX, wordCount);
+#if BX_SUPPORT_X86_64
+    if (long64_mode()) // segment base and limit are ignored in 64-bit mode, except FS/GS base
+      wordCount = FastRepOUTSW(get_laddr64(i->seg(), esi), DX, wordCount);
     else
+#endif
       wordCount = FastRepOUTSW(i->seg(), esi, DX, wordCount);
+
     if (wordCount) {
       // Decrement eCX.  Note, the main loop will decrement 1 also, so
       // decrement by one less than expected, like the case above.
