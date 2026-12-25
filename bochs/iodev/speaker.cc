@@ -22,6 +22,9 @@
 #define BX_PLUGGABLE
 
 #include "iodev.h"
+
+#if BX_SUPPORT_PIT8254
+
 #include "pc_system.h"
 #include "speaker.h"
 
@@ -488,3 +491,5 @@ Bit64s bx_speaker_c::speaker_param_handler(bx_param_c *param, bool set, Bit64s v
   return val;
 }
 #endif
+
+#endif // BX_SUPPORT_PIT8254

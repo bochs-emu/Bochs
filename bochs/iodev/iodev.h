@@ -322,6 +322,7 @@ public:
   }
 };
 
+#if BX_SUPPORT_PIT8254  
 class BOCHSAPI bx_speaker_stub_c : public bx_devmodel_c {
 public:
   virtual void beep_on(float frequency) {
@@ -332,6 +333,7 @@ public:
   }
   virtual void set_line(bool level) {}
 };
+#endif
 
 #if BX_SUPPORT_PCI
 class BOCHSAPI bx_pci2isa_stub_c : public bx_pci_device_c {
@@ -481,8 +483,8 @@ public:
   bx_pic_stub_c     *pluginPicDevice;
 #if BX_SUPPORT_PIT8254  
   bx_pit_stub_c     *pluginPitDevice;
-#endif
   bx_speaker_stub_c *pluginSpeaker;
+#endif
   bx_vga_stub_c     *pluginVgaDevice;
 #if BX_SUPPORT_IODEBUG
   bx_iodebug_stub_c *pluginIODebug;
@@ -509,10 +511,10 @@ public:
   bx_dma_stub_c  stubDma;
   bx_hard_drive_stub_c stubHardDrive;
   bx_pic_stub_c  stubPic;
-#if BX_SUPPORT_PIT8254  
+#if BX_SUPPORT_PIT8254
   bx_pit_stub_c  stubPit;
-#endif
   bx_speaker_stub_c stubSpeaker;
+#endif
   bx_vga_stub_c  stubVga;
 #if BX_SUPPORT_IODEBUG
   bx_iodebug_stub_c stubIODebug;

@@ -97,8 +97,8 @@ void bx_devices_c::init_stubs()
   pluginPicDevice = &stubPic;
 #if BX_SUPPORT_PIT8254
   pluginPitDevice = &stubPit;
-#endif
   pluginSpeaker = &stubSpeaker;
+#endif
   pluginVgaDevice = &stubVga;
 #if BX_SUPPORT_IODEBUG
   pluginIODebug = &stubIODebug;
