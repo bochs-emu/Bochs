@@ -37,7 +37,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTHF82PH_VphWf8R(bxInstruction_c *i)
 {
   BxPackedAvxRegister result;
   BxPackedYmmRegister op = BX_READ_YMM_REG(i->src());
-  unsigned opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
+  Bit32u opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
   unsigned len = i->getVL();
   unsigned num_elements = WORD_ELEMENTS(len);
 
@@ -69,21 +69,19 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVT2PH2BF8_Vf8HdqWphR(bxInstruction_c *i)
   unsigned len = i->getVL();
   unsigned num_elements_from_source = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVT2PH2BF8S_Vf8HdqWph_Kmask);
-  unsigned n = 0;
 
-  Bit64u mask, opmask = i->opmask() ? BX_READ_OPMASK(i->opmask()) : ~Bit64u(0);
+  Bit64u opmask = i->opmask() ? BX_READ_OPMASK(i->opmask()) : ~Bit64u(0);
 
-  // first half of the elements come from src2
-  for (mask = 0x1; n < num_elements_from_source; n++, mask <<= 1) {
-    if (opmask & mask)
+  // first half of the elements come from src2, second half from src1
+  Bit64u mask2 = opmask, mask1 = opmask >> num_elements_from_source;
+
+  for (unsigned n=0; n < num_elements_from_source; n++, mask2 >>= 1, mask1 >>= 1) {
+    if (mask2 & 0x1)
       dst.vmmubyte(n) = convert_ne_fp16_to_bf8(src2.vmm16u(n), saturate);
     else if (i->isZeroMasking())
       dst.vmmubyte(n) = 0;
-  }
 
-  // second half of the elements come from src1
-  for (n = 0; n < num_elements_from_source; n++, mask <<= 1) {
-    if (opmask & mask)
+    if (mask1 & 0x1)
       dst.vmmubyte(n + num_elements_from_source) = convert_ne_fp16_to_bf8(src1.vmm16u(n), saturate);
     else if (i->isZeroMasking())
       dst.vmmubyte(n + num_elements_from_source) = 0;
@@ -96,7 +94,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVT2PH2BF8_Vf8HdqWphR(bxInstruction_c *i)
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTPH2BF8_Vf8HdqWphR(bxInstruction_c *i)
 {
   BxPackedAvxRegister op = BX_READ_AVX_REG(i->src()), res = BX_READ_AVX_REG(i->dst());
-  unsigned opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
+  Bit32u opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
   unsigned len = i->getVL();
   unsigned num_elements = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVTPH2BF8S_Vf8HdqWph_Kmask);
@@ -120,7 +118,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTPH2BF8_Vf8HdqWphR(bxInstruction_c *i)
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTBIASPH2BF8_Vf8HdqWphR(bxInstruction_c *i)
 {
   BxPackedAvxRegister op1 = BX_READ_AVX_REG(i->src1()), op2 = BX_READ_AVX_REG(i->src2()), res = BX_READ_AVX_REG(i->dst());
-  unsigned opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
+  Bit32u opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
   unsigned len = i->getVL();
   unsigned num_elements = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVTBIASPH2BF8S_Vf8HdqWph_Kmask);
@@ -149,21 +147,19 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVT2PH2HF8_Vf8HdqWphR(bxInstruction_c *i)
   unsigned len = i->getVL();
   unsigned num_elements_from_source = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVT2PH2HF8S_Vf8HdqWph_Kmask);
-  unsigned n = 0;
 
-  Bit64u mask, opmask = i->opmask() ? BX_READ_OPMASK(i->opmask()) : ~Bit64u(0);
+  Bit64u opmask = i->opmask() ? BX_READ_OPMASK(i->opmask()) : ~Bit64u(0);
 
-  // first half of the elements come from src2
-  for (mask = 0x1; n < num_elements_from_source; n++, mask <<= 1) {
-    if (opmask & mask)
+  // first half of the elements come from src2, second half from src1
+  Bit64u mask2 = opmask, mask1 = opmask >> num_elements_from_source;
+
+  for (unsigned n=0; n < num_elements_from_source; n++, mask2 >>= 1, mask1 >>= 1) {
+    if (mask2 & 0x1)
       dst.vmmubyte(n) = convert_ne_fp16_to_hf8(src2.vmm16u(n), saturate);
     else if (i->isZeroMasking())
       dst.vmmubyte(n) = 0;
-  }
 
-  // second half of the elements come from src1
-  for (n = 0; n < num_elements_from_source; n++, mask <<= 1) {
-    if (opmask & mask)
+    if (mask1 & 0x1)
       dst.vmmubyte(n + num_elements_from_source) = convert_ne_fp16_to_hf8(src1.vmm16u(n), saturate);
     else if (i->isZeroMasking())
       dst.vmmubyte(n + num_elements_from_source) = 0;
@@ -176,7 +172,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVT2PH2HF8_Vf8HdqWphR(bxInstruction_c *i)
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTPH2HF8_Vf8HdqWphR(bxInstruction_c *i)
 {
   BxPackedAvxRegister op = BX_READ_AVX_REG(i->src()), res = BX_READ_AVX_REG(i->dst());
-  unsigned opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
+  Bit32u opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
   unsigned len = i->getVL();
   unsigned num_elements = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVTPH2HF8S_Vf8HdqWph_Kmask);
@@ -200,7 +196,7 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTPH2HF8_Vf8HdqWphR(bxInstruction_c *i)
 void BX_CPP_AttrRegparmN(1) BX_CPU_C::VCVTBIASPH2HF8_Vf8HdqWphR(bxInstruction_c *i)
 {
   BxPackedAvxRegister op1 = BX_READ_AVX_REG(i->src1()), op2 = BX_READ_AVX_REG(i->src2()), res = BX_READ_AVX_REG(i->dst());
-  unsigned opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
+  Bit32u opmask = i->opmask() ? BX_READ_32BIT_OPMASK(i->opmask()) : (Bit32u) -1;
   unsigned len = i->getVL();
   unsigned num_elements = WORD_ELEMENTS(len);
   bool saturate = (i->getIaOpcode() == BX_IA_EVEX_VCVTBIASPH2HF8S_Vf8HdqWph_Kmask);

@@ -1613,7 +1613,12 @@ unsigned bx_cpuid_t::get_std_cpuid_amx_palette_info_leaf(Bit32u subfunction, cpu
   // information about palette #2
   if (subfunction == 2) {
     // EAX[7:0] : ACE Major Version >= 1
+    // EAX[16]  : ACE_OP_FP16 (TOP2PHPS)
+    // EAX[17]  : ACE_OP_FP32 (TOP1PS)
+    // EAX[18]  : ACE_OP_FP64 (TOP1PD)
     leaf->eax = ace_level();
+    if (is_cpu_extension_supported(BX_ISA_ACE2))
+      leaf->eax |= (1<<16) | (1<<17) | (1<<18);
     leaf->ebx = 0;
     leaf->ecx = 0;
     leaf->edx = 0;
@@ -1689,6 +1694,7 @@ unsigned bx_cpuid_t::get_std_cpuid_amx_tmul_leaf(Bit32u subfunction, cpuid_funct
 #if BX_SUPPORT_EVEX
 unsigned bx_cpuid_t::avx10_level() const
 {
+  if (is_cpu_extension_supported(BX_ISA_AVX10_3)) return 3;
   if (is_cpu_extension_supported(BX_ISA_AVX10_2)) return 2;
   if (is_cpu_extension_supported(BX_ISA_AVX10_1)) return 1;
   return 0;
@@ -1696,6 +1702,7 @@ unsigned bx_cpuid_t::avx10_level() const
 
 unsigned bx_cpuid_t::ace_level() const
 {
+  if (is_cpu_extension_supported(BX_ISA_ACE2)) return 2;
   if (is_cpu_extension_supported(BX_ISA_ACE)) return 1;
   return 0;
 }
@@ -1747,7 +1754,7 @@ unsigned bx_cpuid_t::get_std_cpuid_avx10_leaf(Bit32u subfunction, cpuid_function
     // ECX:
     //   [1] AVX10_BMM: Bit Matrix Multiply instructions support (optional, ACE v2)
     //   [2] AVX10_V1_AUX instructions support, part of AVX10.2
-    //   [3] AVX10_V2_AUX, part of ACE v1
+    //   [3] AVX10_V2_AUX, part of ACE v1 (implied by AVX10_VSN >= 3)
     // [6-4] reserved
     //   [7] AVX10_VPMLDSABFLYDQ (butterfly) instruction
     // EDX:
@@ -2735,7 +2742,9 @@ void bx_cpuid_t::sanity_checks() const
   if (is_cpu_extension_supported(BX_ISA_3DNOW_EXT) && ! is_cpu_extension_supported(BX_ISA_3DNOW))
     BX_FATAL(("PANIC: 3dnow! Extensions ISA require 3dnow! to be enabled !"));
 
-  // AVX10_VL512 or AVX10_2 -> AVX10_1 -> AVX2 -> AVX -> XSAVE -> SSE -> MMX
+  // AVX10_3 -> AVX10_2 -> AVX10_1 -> AVX2 -> AVX -> XSAVE -> SSE -> MMX
+  if (is_cpu_extension_supported(BX_ISA_AVX10_3) && !is_cpu_extension_supported(BX_ISA_AVX10_2))
+    BX_FATAL(("PANIC: AVX10_3 requires AVX10_2 to be enabled !"));
   if (is_cpu_extension_supported(BX_ISA_AVX10_2) && !is_cpu_extension_supported(BX_ISA_AVX10_1))
     BX_FATAL(("PANIC: AVX10_2 is reqired AVX10_1 to be enabled !"));
   // AVX10_V1_AUX is a subset of AVX10.2 which can be enumerated on top of AVX10.1,
@@ -2749,6 +2758,9 @@ void bx_cpuid_t::sanity_checks() const
     BX_FATAL(("PANIC: AVX10_V2_AUX is reqired AVX10_1 to be enabled !"));
   if (is_cpu_extension_supported(BX_ISA_ACE) && !is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX))
     BX_FATAL(("PANIC: AVX10_V2_AUX is expected to be enabled if ACE is enabled !"));
+  // AVX10_VSN >= 3 implies AVX10_V2_AUX (AVX10_V1_AUX is already implied through AVX10_2)
+  if (is_cpu_extension_supported(BX_ISA_AVX10_3) && !is_cpu_extension_supported(BX_ISA_AVX10_V2_AUX))
+    BX_FATAL(("PANIC: AVX10_V2_AUX is expected to be enabled if AVX10_3 is enabled !"));
   if (is_cpu_extension_supported(BX_ISA_AVX10_1) && !is_cpu_extension_supported(BX_ISA_AVX2))
     BX_FATAL(("PANIC: AVX10 is enabled when AVX2 is not supported !"));
   if (is_cpu_extension_supported(BX_ISA_AVX512) && !is_cpu_extension_supported(BX_ISA_AVX2))
@@ -2866,6 +2878,9 @@ void bx_cpuid_t::sanity_checks() const
 
   if (is_cpu_extension_supported(BX_ISA_AVX10_VPMLDSABFLYDQ) && ! is_cpu_extension_supported(BX_ISA_AVX10_1))
     BX_FATAL(("PANIC: AVX10 required to enable VPMLDSABFLYDQ !"));
+
+  if (is_cpu_extension_supported(BX_ISA_ACE2) && ! is_cpu_extension_supported(BX_ISA_ACE))
+    BX_FATAL(("PANIC: ACE2 requires ACE to be enabled !"));
 
   // ACE extends AMX_AVX512 instructions (TILEMOVROW, TCVTROW*)
   if (is_cpu_extension_supported(BX_ISA_ACE) && ! is_cpu_extension_supported(BX_ISA_AMX_AVX512))

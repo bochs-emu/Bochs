@@ -4033,6 +4033,19 @@ public: // for now...
   BX_SMF void TOP4MXBHF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
   BX_SMF void TOP4MXHBF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
   BX_SMF void TOP4MXHF8PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+
+  // ACE v2 Tile Outer Product Instructions
+  BX_SMF void TOP8FMXBF4PS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNSSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNSUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNUSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP8FMXNUUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBSUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBUSPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP4MXBUUPS_TnnnWdqHdqIb(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP2PHPS_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP1PS_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
+  BX_SMF void TOP1PD_TnnnWdqHdq(bxInstruction_c *i) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_EVEX
@@ -4155,6 +4168,45 @@ public: // for now...
   BX_SMF void VPMOVSSDB_WdqVdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VPMOVSSDB_MASK_WdqVdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
   BX_SMF void VPMOVSSDB_MASK_WdqVdqM(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp8 to bf16 convert instructions
+  BX_SMF void VCVTF82BF16_VbhWf8R(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 bf16 to fp8 convert instructions
+  BX_SMF void VCVTBF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162BF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162HF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 bf16 to uf8 convert instructions
+  BX_SMF void VCVTBF162UF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162UF8_Vf8HdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp16/bf16 to int4 convert instructions
+  BX_SMF void VCVTPH2SNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTPH2UNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162SNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162UNS_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2SNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162SNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162UNS_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 fp16/bf16 to fp4 (E2M1) convert instructions
+  BX_SMF void VCVTPH2BF4S_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBF162BF4S_VdqWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2PH2BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVT2BF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASPH2BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VCVTBIASBF162BF4S_VdqHphWphR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+
+  // AVX10.3 byte/word interleave instructions
+  BX_SMF void VPINTERLEAVELB_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVEHB_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVELW_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
+  BX_SMF void VPINTERLEAVEHW_MASK_VdqHdqWdqR(bxInstruction_c *) BX_CPP_AttrRegparmN(1);
 #endif
 
 #if BX_SUPPORT_APX
@@ -5925,6 +5977,8 @@ public: // for now...
   BX_SMF bool tilemov_read_row(bxInstruction_c *i, bool immediate_form, BxPackedAvxRegister *dst) BX_CPP_AttrRegparmN(3);
   BX_SMF bool tilemov_write_row(bxInstruction_c *i, bool immediate_form, const BxPackedAvxRegister *src) BX_CPP_AttrRegparmN(3);
   BX_SMF void top4b_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
+  BX_SMF void top8fmxn_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
+  BX_SMF void top4mxb_execute(bxInstruction_c *i, bool a_signed, bool b_signed) BX_CPP_AttrRegparmN(3);
   BX_SMF void tdpfp8ps_execute(bxInstruction_c *i, bool a_is_bf8, bool b_is_bf8) BX_CPP_AttrRegparmN(3);
 #endif
 

@@ -866,6 +866,14 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 
  Dependency: avx10_2, movrs
 
+- CPU Feature: avx10_3
+
+ Enables CPUID[0x00000024].subleaf[0].EBX[7:0] = 3 : AVX10 version 3.
+ Support AVX10.3 instructions (will #UD otherwise)
+ Does not require ACE.
+
+ Dependency: avx10_2, avx10_v1_aux, avx10_v2_aux
+
 - CPU Feature: xapic (APIC on chip)
 
  Enables MSR_APICBASE register.
@@ -1185,6 +1193,17 @@ BX_CPUID_STD7_SUBLEAF0_EBX_MPX;
 
  Dependency: BX_SUPPORT_EVEX, BX_SUPPORT_AMX
              avx10_2, amx, amx_avx512, avx10_v2_aux
+
+- CPU Feature: ace2
+
+ Enables CPUID[0x0000001D].subleaf[2].EAX[7:0] : palette 2, ACE_VSN = 2.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[16] ACE_OP_FP16: TOP2PHPS instruction support.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[17] ACE_OP_FP32: TOP1PS instruction support.
+ Enables CPUID[0x0000001D].subleaf[2].EAX[18] ACE_OP_FP64: TOP1PD instruction support.
+ Enables ACE v2 tile outer product instructions (will #UD otherwise).
+ Does not require avx10_3.
+
+ Dependency: ace
 
 - CPU Feature: apx
 

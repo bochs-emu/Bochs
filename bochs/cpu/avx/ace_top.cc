@@ -25,7 +25,7 @@
 //
 // ace_top.cc
 //
-// ACE v1 Section 14: Tile Outer Product Instructions.
+// ACE v1: Tile Outer Product Instructions.
 //
 /////////////////////////////////////////////////////////////////////////
 
@@ -180,7 +180,7 @@ float32 convert_fixpoint128_scaled_to_fp32_ftz_rne(Bit128s x, int adjust)
 
 // Accumulate scaled sum of products into the FP32 tile element: DAZ=1 on srcdest only.
 // Any NaN result is QNaN Indefinite, NaN from the tile is not propagated (confirmed via SDE 10.17).
-static float32 mx_accumulate(float32 srcdest, float32 sop, softfloat_status_t *status)
+float32 mx_accumulate(float32 srcdest, float32 sop, softfloat_status_t *status)
 {
   float32 result = f32_add(f32_denormal_to_zero(srcdest), sop, status);
   return f32_isNaN(result) ? float32_default_nan : result;

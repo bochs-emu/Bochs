@@ -128,10 +128,12 @@ x86_feature(BX_ISA_AMX_AVX512, "amx_avx512")                               /* AM
 x86_feature(BX_ISA_AVX10_1, "avx10_1")                                     /* AVX10.1 Instructions */
 x86_feature(BX_ISA_AVX10_2, "avx10_2")                                     /* AVX10.2 Instructions */
 x86_feature(BX_ISA_AVX10_2_MOVRS, "avx10_2_movrs")                         /* AVX10.2 MOVRS Instructions */
+x86_feature(BX_ISA_AVX10_3, "avx10_3")                                     /* AVX10.3 Instructions */
 x86_feature(BX_ISA_AVX10_V1_AUX, "avx10_v1_aux")                           /* AVX10_V1_AUX: AVX10.2 subset (FP16<->FP8 converts, VCVT2PS2PHX, EVEX VNNI-INT8/INT16) */
 x86_feature(BX_ISA_AVX10_V2_AUX, "avx10_v2_aux")                           /* AVX10_V2_AUX: OCP FP8/FP6/FP4 converts, VUNPACKB, VPMOVSSDB */
 x86_feature(BX_ISA_AVX10_VPMLDSABFLYDQ, "avx10_vpmldsabflydq")             /* AVX10 VPMLDSABFLYDQ (ML-DSA butterfly) Instruction */
 x86_feature(BX_ISA_ACE, "ace")                                             /* ACE Instructions */
+x86_feature(BX_ISA_ACE2, "ace2")                                           /* ACE v2 Instructions */
 x86_feature(BX_ISA_XAPIC, "xapic")                                         /* XAPIC support */
 x86_feature(BX_ISA_X2APIC, "x2apic")                                       /* X2APIC support */
 x86_feature(BX_ISA_XAPIC_EXT, "xapicext")                                  /* XAPIC Extensions support (AMD) */

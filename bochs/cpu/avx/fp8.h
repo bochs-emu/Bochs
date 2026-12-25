@@ -26,8 +26,9 @@
 // fp8.h
 //
 // Data types and accessors for the OCP 8/6/4-bit floating point formats
-// (E5M2/BF8, E4M3/HF8, E3M2/BF6, E2M3/HF6, E2M1/BF4), plus prototypes for
-// the conversions between them and FP16/FP32.
+// (E5M2/BF8, E4M3/HF8, E3M2/BF6, E2M3/HF6, E2M1/BF4) and for the unsigned
+// E5M3/UF8 block scale format, plus prototypes for the conversions between
+// them and FP16/FP32.
 //
 /////////////////////////////////////////////////////////////////////////
 
@@ -41,6 +42,7 @@
 //  F16: s|eeeee|mmmmmmmmmm
 //  BF8: s|eeeee|mm                          (E5M2)
 //  HF8: s|eeee|mmm                          (E4M3)
+//  UF8:   eeeee|mmm                         (E5M3, unsigned)
 //  BF6: s|eee|mm                            (E3M2)
 //  HF6: s|ee|mmm                            (E2M3)
 //  BF4: s|ee|m                              (E2M1)
@@ -60,6 +62,12 @@ BX_CPP_INLINE float_bf8 pack_float_bf8(int sign, int exp, int signif) { return (
 #define BX_FP16_BIAS (0xF)
 #endif
 #define BX_BF8_BIAS  (0xF) // E5M2 shares FP16's exponent width and bias
+
+#ifndef BX_BF16_BIAS
+#define BX_BF16_BIAS (0x7F) // BF16 shares FP32's exponent width and bias
+#endif
+
+static const int bf16_to_bf8_exp_rebias = BX_BF16_BIAS - BX_BF8_BIAS;
 
 /*----------------------------------------------------------------------------
  * E4M3 (HF8)
@@ -88,6 +96,40 @@ BX_CPP_INLINE float_hf8 pack_float_hf8(int sign, int exp, int signif) { return (
 #define BX_HF8_BIAS  (0x7)
 
 static const int fp16_to_hf8_exp_rebias = BX_FP16_BIAS - BX_HF8_BIAS;
+static const int bf16_to_hf8_exp_rebias = BX_BF16_BIAS - BX_HF8_BIAS;
+
+/*----------------------------------------------------------------------------
+ * E5M3 (UF8)
+ *
+ * The E5M3 block scale format is unsigned - it has no sign bit at all, so the
+ * sign of a converted input is simply dropped. It has no Infinity encoding
+ * either: the all-ones pattern is the single NaN sentinel, and a valid input
+ * that rounds up to it is clamped to the maximum normal instead.
+ *
+ * UF8
+ * -----------------------------------------------
+ *    ExpBias    |               15
+ *  Max Normal   | 11111.110 = 114688.0 (1.75 * 2^16)
+ *  Min Normal   | 00001.000 = 6.10e-5 (2^-14)
+ * Max Denormal  | 00000.111 = 5.34e-5 (0.875 * 2^-14)
+ * Min Denormal  | 00000.001 = 7.63e-6 (0.125 * 2^-14)
+ *     Zero      |           00000.000
+ *      NaN      |           11111.111
+ * -----------------------------------------------
+ *----------------------------------------------------------------------------*/
+typedef Bit8u float_uf8;
+
+BX_CPP_INLINE int uf8_exp(float_uf8 uf8) { return (uf8 & 0xF8) >> 3; }
+BX_CPP_INLINE int uf8_signif(float_uf8 uf8) { return uf8 & 0x07; }
+
+BX_CPP_INLINE float_uf8 pack_float_uf8(int exp, int signif) { return (float_uf8) ((exp << 3) | signif); }
+
+#define BX_UF8_BIAS  (0xF) // E5M3 shares FP16's exponent width and bias
+
+#define BX_UF8_NAN   (0xFF) // the all-ones pattern is the only NaN encoding
+#define BX_UF8_MAX   (0xFE) // max normal, what the saturating forms clamp to
+
+static const int bf16_to_uf8_exp_rebias = BX_BF16_BIAS - BX_UF8_BIAS;
 
 /*----------------------------------------------------------------------------
  * E3M2 (BF6)
@@ -137,10 +179,18 @@ BX_CPP_INLINE float_bf4 pack_float_bf4(int sign, int exp, int signif) { return (
 
 #define BX_BF4_BIAS (0x1)
 
+static const int fp16_to_bf4_exp_rebias = BX_FP16_BIAS - BX_BF4_BIAS;
+static const int bf16_to_bf4_exp_rebias = BX_BF16_BIAS - BX_BF4_BIAS;
+
+// The largest finite FP4 E2M1 magnitude (6.0); the format has no infinity,
+// so every overflow saturates to it.
+#define BX_BF4_MAX_EXP    (0x3)
+#define BX_BF4_MAX_SIGNIF (0x1)
+
 /*----------------------------------------------------------------------------
  * Conversions - implemented in fp8.cc. Grouped by source/destination format:
- * BF8 (E5M2) first, then HF8 (E4M3), then the FP6/FP4 pair conversions that
- * only ever target HF8.
+ * BF8 (E5M2) first, then HF8 (E4M3), then UF8 (E5M3), then BF4 (E2M1), then
+ * the FP6/FP4 pair conversions that only ever target HF8.
  *----------------------------------------------------------------------------*/
 
 // ---- BF8 (E5M2) ----
@@ -149,7 +199,10 @@ float_bf8 convert_truncate_fp16_to_bf8_bias(float16 a, Bit8u bias, bool saturate
 float_bf8 convert_ne_fp16_to_bf8(float16 a, bool saturate_overflow);
 float_bf8 convert_ne_fp32_to_bf8(float32 a, bool saturate_overflow);
 float_bf8 convert_truncate_fp32_to_bf8_bias(float32 a, Bit32u bias, bool saturate_overflow);
+float_bf8 convert_ne_bf16_to_bf8(bfloat16 a, bool saturate_overflow);
+float_bf8 convert_truncate_bf16_to_bf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow);
 float32   convert_bf8_to_fp32(float_bf8 a);
+bfloat16  convert_bf8_to_bfloat16(float_bf8 a);
 float_bf6 convert_bf8_to_bf6(float_bf8 a);
 float_bf4 convert_bf8_to_bf4(float_bf8 a);
 
@@ -159,9 +212,26 @@ float_hf8 convert_truncate_fp16_to_hf8_bias(float16 a, Bit8u bias, bool saturate
 float_hf8 convert_ne_fp16_to_hf8(float16 a, bool saturate_overflow);
 float_hf8 convert_fp32_to_hf8(float32 a, bool saturate_overflow, unsigned rounding);
 float_hf8 convert_truncate_fp32_to_hf8_bias(float32 a, Bit32u bias, bool saturate_overflow);
+float_hf8 convert_ne_bf16_to_hf8(bfloat16 a, bool saturate_overflow);
+float_hf8 convert_truncate_bf16_to_hf8_bias(bfloat16 a, Bit8u bias, bool saturate_overflow);
 float32   convert_hf8_to_fp32(float_hf8 a);
+bfloat16  convert_hf8_to_bfloat16(float_hf8 a);
 float_hf6 convert_hf8_to_hf6(float_hf8 a);
 float_bf4 convert_hf8_to_bf4(float_hf8 a);
+
+// ---- UF8 (E5M3) ----
+float_uf8 convert_ne_bf16_to_uf8(bfloat16 a, bool saturate_overflow);
+#if 0
+float32   convert_uf8_to_fp32(float_uf8 a);
+#endif
+
+// ---- BF4 (E2M1) ----
+// These always saturate on overflow, every instruction using them carries the
+// S suffix, so there is no saturate_overflow argument to select the behaviour.
+float_bf4 convert_ne_fp16_to_bf4(float16 a);
+float_bf4 convert_ne_bf16_to_bf4(bfloat16 a);
+float_bf4 convert_truncate_fp16_to_bf4_bias(float16 a, Bit8u bias);
+float_bf4 convert_truncate_bf16_to_bf4_bias(bfloat16 a, Bit8u bias);
 
 // ---- FP4/FP6 -> HF8 (the only FP8 target for these narrower formats) ----
 float_hf8 convert_bf4_to_hf8(float_bf4 a);

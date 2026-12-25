@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2024 Stanislav Shwartsman
+//   Copyright (c) 2024-2026 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -96,6 +96,34 @@ uint8_t bf16_to_ui8_saturate(bfloat16 a) {
 }
 uint8_t bf16_to_ui8_round_to_zero_saturate(bfloat16 a) {
   return f32_to_ui8_round_to_zero_saturate(convert_bfloat16_to_fp32(a), &tmp_status);
+}
+
+// Use uint8_t for result because it is a raw 4-bit encoding of the signed value (-8 is 0x8, -1 is 0xF)
+// and not a sign extended number: upper bits must be zero so two elements can be packed into one byte
+BX_CPP_INLINE uint8_t saturate_i8_to_int4(int8_t val)
+{
+  if (val >  7) val =  7;
+  if (val < -8) val = -8;
+  return uint8_t(val) & 0xF;
+}
+
+BX_CPP_INLINE uint8_t saturate_ui8_to_uint4(uint8_t val)
+{
+  return (val > 15) ? 15 : val;
+}
+
+uint8_t convert_ne_fp16_to_int4(float16 a) {
+  return saturate_i8_to_int4(f16_to_i8_saturate(a, &tmp_status));
+}
+uint8_t convert_ne_fp16_to_uint4(float16 a) {
+  return saturate_ui8_to_uint4(f16_to_ui8_saturate(a, &tmp_status));
+}
+
+uint8_t convert_ne_bf16_to_int4(bfloat16 a) {
+  return saturate_i8_to_int4(bf16_to_i8_saturate(a));
+}
+uint8_t convert_ne_bf16_to_uint4(bfloat16 a) {
+  return saturate_ui8_to_uint4(bf16_to_ui8_saturate(a));
 }
 
 extern float32 approximate_rcp14(float32 op, const softfloat_status_t &status);
