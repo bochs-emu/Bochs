@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2001-2019  The Bochs Project
+//  Copyright (C) 2001-2026  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -133,7 +133,14 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::MOVSB32_YbXb(bxInstruction_c *i)
    * in a batch, rather than one instruction at a time */
   if (i->repUsedL() && !BX_CPU_THIS_PTR get_DF() && !BX_CPU_THIS_PTR async_event)
   {
-    Bit32u byteCount = FastRepMOVSB(i->seg(), ESI, BX_SEG_REG_ES, EDI, ECX, 1);
+    Bit32u byteCount;
+#if BX_SUPPORT_X86_64
+    if (long64_mode()) // segment base and limit are ignored in 64-bit mode, except FS/GS base
+      byteCount = FastRepMOVSB(get_laddr64(i->seg(), ESI), EDI, ECX, 1);
+    else
+#endif
+      byteCount = FastRepMOVSB(i->seg(), ESI, BX_SEG_REG_ES, EDI, ECX, 1);
+
     if (byteCount) {
       // Decrement the ticks count by the number of iterations, minus
       // one, since the main cpu loop will decrement one.  Also,
@@ -311,7 +318,14 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::MOVSD32_YdXd(bxInstruction_c *i)
    */
   if (i->repUsedL() && !BX_CPU_THIS_PTR get_DF() && !BX_CPU_THIS_PTR async_event)
   {
-    Bit32u byteCount = FastRepMOVSB(i->seg(), esi, BX_SEG_REG_ES, edi, ECX*4, 4);
+    Bit32u byteCount;
+#if BX_SUPPORT_X86_64
+    if (long64_mode()) // segment base and limit are ignored in 64-bit mode, except FS/GS base
+      byteCount = FastRepMOVSB(get_laddr64(i->seg(), esi), edi, ECX*4, 4);
+    else
+#endif
+      byteCount = FastRepMOVSB(i->seg(), esi, BX_SEG_REG_ES, edi, ECX*4, 4);
+
     if (byteCount) {
       Bit32u dwordCount = byteCount >> 2;
 
@@ -1309,7 +1323,14 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::STOSB32_YbAL(bxInstruction_c *i)
    */
   if (i->repUsedL() && !BX_CPU_THIS_PTR get_DF() && !BX_CPU_THIS_PTR async_event)
   {
-    Bit32u byteCount = FastRepSTOSB(BX_SEG_REG_ES, edi, AL, ECX);
+    Bit32u byteCount;
+#if BX_SUPPORT_X86_64
+    if (long64_mode()) // segment base and limit are ignored in 64-bit mode, except FS/GS base
+      byteCount = FastRepSTOSB(edi, AL, ECX);
+    else
+#endif
+      byteCount = FastRepSTOSB(BX_SEG_REG_ES, edi, AL, ECX);
+
     if (byteCount) {
       // Decrement the ticks count by the number of iterations, minus
       // one, since the main cpu loop will decrement one.  Also,
