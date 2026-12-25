@@ -809,6 +809,9 @@ typedef Bit32u bx_phy_address;
 // set to 1 to include the USB debugger interface
 #define BX_USB_DEBUGGER 0
 
+// The legacy 8253/4 PIT
+#define BX_SUPPORT_PIT8254 1
+
 // MS bus mouse support
 #define BX_SUPPORT_BUSMOUSE 0
 
