@@ -269,9 +269,13 @@ void bx_devices_c::init(BX_MEM_C *newmem)
   PLUG_load_plugin(cmos, PLUGTYPE_CORE);
   PLUG_load_plugin(dma, PLUGTYPE_CORE);
   PLUG_load_plugin(pic, PLUGTYPE_CORE);
-  if ((pci.advopts & BX_PCI_ADVOPT_NOPIT) == 0) {
+#if BX_SUPPORT_PCI
+  if (!pci.enabled || (pci.advopts & BX_PCI_ADVOPT_NOPIT) == 0) {
     PLUG_load_plugin(pit, PLUGTYPE_CORE);
   }
+#else
+  PLUG_load_plugin(pit, PLUGTYPE_CORE);
+#endif
   if (pluginVgaDevice == &stubVga) {
     PLUG_load_plugin_var(BX_PLUGIN_VGA, PLUGTYPE_VGA);
   }
