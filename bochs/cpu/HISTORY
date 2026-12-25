@@ -153,6 +153,7 @@ Changes after Bochs 3.1:
 - VMX: Fixed reserved bits checking of guest tmpDR6 on vmentry (the value was truncated to 32-bit before checking for reserved bits)
 - VMX: VM entry must fail if deliver-error-code is set for event other than hardware exception or for unrestricted guest with CR0.PE=0 (the check was skipped on CET capable CPUs with IA32_VMX_BASIC[56]=1)
 - VMX: unmasked interrupt-window VM exit must wake the guest from HLT and MWAIT states (the guest stayed halted)
+- VMX: VM entry must fail if BS bit of guest pending debug exceptions is inconsistent with guest RFLAGS.TF and IA32_DEBUGCTL.BTF (when guest is in STI or MOV SS blocking or in HLT activity state)
 - SVM: Fixed VMRUN consistency checks
 - SVM: LMSW must treat the selective CR0 write intercept as non-selective (intercept regardless of the value written)
 - SVM: RSM intercept must be checked before #UD for RSM executed outside of SMM (SMM containerization)

@@ -1,6 +1,6 @@
 Changes after Bochs 3.1 release:
 
-(up to date with commits done till 19 Dec 2026)
+(up to date with commits done till 25 Dec 2026)
 
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
@@ -138,8 +138,8 @@ Changes after Bochs 3.1 release:
     - Double width modes keep the right screen width when the mode is enabled again or after restore
     - Fixed crash when a 2D BLT command is continued after restoring a saved state
     - Hardware cursor over the 3D overlay uses the overlay pixel format and tiling (wrong pixels below the cursor)
-    - Writes to tiled memory in normal LFB mode are shown at the right position (horizontally jumping cube in
-      Win95 DirectX 7 3D software rendering test)
+    - Implemented real tiled frame buffer support in the 2D and 3D engines (partially rendered characters in
+      Grim Fandango, jumping cube in Win95 DirectX 7 3D software rendering test) (#472)
   - Cirrus
     - Fixed guest-to-host stack buffer overflow in color expand video-to-video BitBLT
     - Reject BitBLT operations crossing the video memory boundaries
@@ -181,6 +181,9 @@ Changes after Bochs 3.1 release:
       - #1017: Implement register combiners bias and scale (shadows in shadow mapping demo with NV20 and NV35)
       - #1026, #1029, #1031, #1034: Faster vertex / pixel shader processing (shader cache) and VRAM access (14-25% speedup per change in 3D demos)
       - #1070: Allow to turn off per stage color constants (Mars missing in Doom 3 main menu with NV20)
+      - #1071: Add linear unnormalized R5G6B5 texture format (GLView 2.60: 16 bpp output with NV20, hang with NV35)
+      - #1073: Don't render 2D rectangles with negative width (WinRAR progress bar with NV15)
+      - #1077: Add ability to select pattern bitmap format (X11 root weave pattern in Debian 3.0 with NV15)
   - Hard drive / HD image
     - VVFAT: Fixed LongName handling in vvfat disks
     - VVFAT: Adding path prefix "fat32:" forces using FAT32 file system
@@ -360,7 +363,8 @@ Changes after Bochs 3.1 release:
   - win32 config interface
     - Fixed buffer overflows in the string dialog and the plugin control
     - Standard log options wrote invalid log actions, "end simulation" is listed in the advanced log options, runtime log page fixed
-    - Pages are refreshed after reading a config file and after reset to factory defaults
+    - Pages are refreshed after reading a config file and after reset to factory defaults (options of different
+      pages were mixed after loading another config) (#1074)
     - Config file read / write errors are reported in the start menu
     - Simulation is not started if restoring the saved state failed
     - Numeric input is validated, bytestring parameters are handled in the string dialog (invalid raw byte input reported)
