@@ -271,10 +271,12 @@ void bx_devices_c::init(BX_MEM_C *newmem)
   PLUG_load_plugin(pic, PLUGTYPE_CORE);
 #if BX_SUPPORT_PCI
   if (!pci.enabled || (pci.advopts & BX_PCI_ADVOPT_NOPIT) == 0) {
+#endif
     PLUG_load_plugin(pit, PLUGTYPE_CORE);
+#if BX_SUPPORT_PCI
+  } else {
+    BX_INFO(("PIT device loading disabled"));
   }
-#else
-  PLUG_load_plugin(pit, PLUGTYPE_CORE);
 #endif
   if (pluginVgaDevice == &stubVga) {
     PLUG_load_plugin_var(BX_PLUGIN_VGA, PLUGTYPE_VGA);
