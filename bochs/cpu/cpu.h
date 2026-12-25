@@ -5799,6 +5799,9 @@ public: // for now...
 
   BX_SMF Bit32u FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount);
   BX_SMF Bit32u FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount);
+
+  BX_SMF Bit32u FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount);
+  BX_SMF Bit32u FastRepOUTSW_DF(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount);
 #endif
 
   BX_SMF void repeat(bxInstruction_c *i, BxRepIterationPtr_tR execute) BX_CPP_AttrRegparmN(2);

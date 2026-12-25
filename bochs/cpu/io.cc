@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2001-2019  The Bochs Project
+//  Copyright (C) 2001-2026  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -37,10 +37,10 @@
 //
 
 #if BX_SUPPORT_REPEAT_SPEEDUPS
+// Counting upward (EFLAGS.DF=0)
 Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
 {
   Bit32u wordsFitDst;
-  signed int pointerDelta;
   Bit8u *hostAddrDst;
   unsigned count;
   bx_address laddrDst;
@@ -54,7 +54,8 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
   else {
     if (!(dstSegPtr->cache.valid & SegAccessWOK))
       return 0;
-    if ((dstOff | 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    if ((Bit64u(dstOff) + 0xfff) > dstSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrDst = get_laddr32(BX_SEG_REG_ES, dstOff);
@@ -68,17 +69,7 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
   if (!hostAddrDst) return 0;
 
   // See how many words can fit in the rest of this page.
-  if (BX_CPU_THIS_PTR get_DF()) {
-    // Counting downward
-    // 1st word must cannot cross page boundary because it is word aligned
-    wordsFitDst = (2 + (PAGE_OFFSET(laddrDst))) >> 1;
-    pointerDelta = -2;
-  }
-  else {
-    // Counting upward
-    wordsFitDst = (0x1000 - PAGE_OFFSET(laddrDst)) >> 1;
-    pointerDelta =  2;
-  }
+  wordsFitDst = (0x1000 - PAGE_OFFSET(laddrDst)) >> 1;
 
   // Restrict word count to the number that will fit in this page.
   if (wordCount > wordsFitDst)
@@ -88,12 +79,8 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
   if (wordCount) {
     for (count=0; count<wordCount; ) {
       bx_devices.bulkIOQuantumsTransferred = 0;
-      if (BX_CPU_THIS_PTR get_DF()==0) { // Only do accel for DF=0
-        bx_devices.bulkIOHostAddr = hostAddrDst;
-        bx_devices.bulkIOQuantumsRequested = (wordCount - count);
-      }
-      else
-        bx_devices.bulkIOQuantumsRequested = 0;
+      bx_devices.bulkIOHostAddr = hostAddrDst;
+      bx_devices.bulkIOQuantumsRequested = (wordCount - count);
       Bit16u temp16 = BX_INP(port, 2);
       if (bx_devices.bulkIOQuantumsTransferred) {
         hostAddrDst = bx_devices.bulkIOHostAddr;
@@ -101,7 +88,7 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
       }
       else {
         WriteHostWordToLittleEndian((Bit16u*)hostAddrDst, temp16);
-        hostAddrDst += pointerDelta;
+        hostAddrDst += 2;
         count++;
       }
       // Terminate early if there was an event.
@@ -117,10 +104,67 @@ Bit32u BX_CPU_C::FastRepINSW(Bit32u dstOff, Bit16u port, Bit32u wordCount)
   return 0;
 }
 
+// Counting downward (EFLAGS.DF=1), bulk IO acceleration is not supported
+Bit32u BX_CPU_C::FastRepINSW_DF(Bit32u dstOff, Bit16u port, Bit32u wordCount)
+{
+  Bit32u wordsFitDst;
+  Bit8u *hostAddrDst;
+  unsigned count;
+  bx_address laddrDst;
+
+  BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
+
+  bx_segment_reg_t *dstSegPtr = &BX_CPU_THIS_PTR sregs[BX_SEG_REG_ES];
+  if (dstSegPtr->cache.valid & SegAccessWOK4G) {
+    laddrDst = dstOff;
+  }
+  else {
+    if (!(dstSegPtr->cache.valid & SegAccessWOK))
+      return 0;
+    // segment base might be not page aligned, up to 4K could be accessed starting from dstOff
+    // the offset must not wrap below zero when counting downward
+    if (dstOff < 0xffe || (Bit64u(dstOff) + 1) > dstSegPtr->cache.u.segment.limit_scaled)
+      return 0;
+
+    laddrDst = get_laddr32(BX_SEG_REG_ES, dstOff);
+  }
+
+  // check that the address is word aligned
+  if (laddrDst & 1) return 0;
+
+  hostAddrDst = v2h_write_byte(laddrDst, USER_PL);
+  // Check that native host access was not vetoed for that page
+  if (!hostAddrDst) return 0;
+
+  // See how many words can fit in the rest of this page.
+  // 1st word cannot cross page boundary because it is word aligned
+  wordsFitDst = (2 + PAGE_OFFSET(laddrDst)) >> 1;
+
+  // Restrict word count to the number that will fit in this page.
+  if (wordCount > wordsFitDst)
+      wordCount = wordsFitDst;
+
+  // If after all the restrictions, there is anything left to do...
+  if (wordCount) {
+    for (count=0; count<wordCount; ) {
+      Bit16u temp16 = BX_INP(port, 2);
+      WriteHostWordToLittleEndian((Bit16u*)hostAddrDst, temp16);
+      hostAddrDst -= 2;
+      count++;
+      // Terminate early if there was an event.
+      if (BX_CPU_THIS_PTR async_event) break;
+    }
+
+    return count;
+  }
+
+  return 0;
+}
+
+// Counting upward (EFLAGS.DF=0)
 Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount)
 {
   Bit32u wordsFitSrc;
-  signed int pointerDelta;
   Bit8u *hostAddrSrc;
   unsigned count;
   bx_address laddrSrc;
@@ -134,7 +178,8 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
   else {
     if (!(srcSegPtr->cache.valid & SegAccessROK))
       return 0;
-    if ((srcOff | 0xfff) > srcSegPtr->cache.u.segment.limit_scaled)
+    // segment base might be not page aligned, up to 4K could be accessed starting from srcOff
+    if ((Bit64u(srcOff) + 0xfff) > srcSegPtr->cache.u.segment.limit_scaled)
       return 0;
 
     laddrSrc = get_laddr32(srcSeg, srcOff);
@@ -148,17 +193,7 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
   if (!hostAddrSrc) return 0;
 
   // See how many words can fit in the rest of this page.
-  if (BX_CPU_THIS_PTR get_DF()) {
-    // Counting downward
-    // 1st word must cannot cross page boundary because it is word aligned
-    wordsFitSrc = (2 + (PAGE_OFFSET(laddrSrc))) >> 1;
-    pointerDelta = (unsigned) -2;
-  }
-  else {
-    // Counting upward
-    wordsFitSrc = (0x1000 - PAGE_OFFSET(laddrSrc)) >> 1;
-    pointerDelta =  2;
-  }
+  wordsFitSrc = (0x1000 - PAGE_OFFSET(laddrSrc)) >> 1;
 
   // Restrict word count to the number that will fit in this page.
   if (wordCount > wordsFitSrc)
@@ -168,12 +203,8 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
   if (wordCount) {
     for (count=0; count<wordCount; ) {
       bx_devices.bulkIOQuantumsTransferred = 0;
-      if (BX_CPU_THIS_PTR get_DF()==0) { // Only do accel for DF=0
-        bx_devices.bulkIOHostAddr = hostAddrSrc;
-        bx_devices.bulkIOQuantumsRequested = (wordCount - count);
-      }
-      else
-        bx_devices.bulkIOQuantumsRequested = 0;
+      bx_devices.bulkIOHostAddr = hostAddrSrc;
+      bx_devices.bulkIOQuantumsRequested = (wordCount - count);
       Bit16u temp16 = ReadHostWordFromLittleEndian((Bit16u*)hostAddrSrc);
       BX_OUTP(port, temp16, 2);
       if (bx_devices.bulkIOQuantumsTransferred) {
@@ -181,7 +212,7 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
         count += bx_devices.bulkIOQuantumsTransferred;
       }
       else {
-        hostAddrSrc += pointerDelta;
+        hostAddrSrc += 2;
         count++;
       }
       // Terminate early if there was an event.
@@ -190,6 +221,63 @@ Bit32u BX_CPU_C::FastRepOUTSW(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32
 
     // Reset for next non-bulk IO
     bx_devices.bulkIOQuantumsRequested = 0;
+
+    return count;
+  }
+
+  return 0;
+}
+
+// Counting downward (EFLAGS.DF=1), bulk IO acceleration is not supported
+Bit32u BX_CPU_C::FastRepOUTSW_DF(unsigned srcSeg, Bit32u srcOff, Bit16u port, Bit32u wordCount)
+{
+  Bit32u wordsFitSrc;
+  Bit8u *hostAddrSrc;
+  unsigned count;
+  bx_address laddrSrc;
+
+  BX_ASSERT(BX_CPU_THIS_PTR cpu_mode != BX_MODE_LONG_64);
+
+  bx_segment_reg_t *srcSegPtr = &BX_CPU_THIS_PTR sregs[srcSeg];
+  if (srcSegPtr->cache.valid & SegAccessROK4G) {
+    laddrSrc = srcOff;
+  }
+  else {
+    if (!(srcSegPtr->cache.valid & SegAccessROK))
+      return 0;
+    // segment base might be not page aligned, up to 4K could be accessed starting from srcOff
+    // the offset must not wrap below zero when counting downward
+    if (srcOff < 0xffe || (Bit64u(srcOff) + 1) > srcSegPtr->cache.u.segment.limit_scaled)
+      return 0;
+
+    laddrSrc = get_laddr32(srcSeg, srcOff);
+  }
+
+  // check that the address is word aligned
+  if (laddrSrc & 1) return 0;
+
+  hostAddrSrc = v2h_read_byte(laddrSrc, USER_PL);
+  // Check that native host access was not vetoed for that page
+  if (!hostAddrSrc) return 0;
+
+  // See how many words can fit in the rest of this page.
+  // 1st word cannot cross page boundary because it is word aligned
+  wordsFitSrc = (2 + PAGE_OFFSET(laddrSrc)) >> 1;
+
+  // Restrict word count to the number that will fit in this page.
+  if (wordCount > wordsFitSrc)
+      wordCount = wordsFitSrc;
+
+  // If after all the restrictions, there is anything left to do...
+  if (wordCount) {
+    for (count=0; count<wordCount; ) {
+      Bit16u temp16 = ReadHostWordFromLittleEndian((Bit16u*)hostAddrSrc);
+      BX_OUTP(port, temp16, 2);
+      hostAddrSrc -= 2;
+      count++;
+      // Terminate early if there was an event.
+      if (BX_CPU_THIS_PTR async_event) break;
+    }
 
     return count;
   }
@@ -337,7 +425,10 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::INSW32_YwDX(bxInstruction_c *i)
   {
     Bit32u wordCount = ECX;
     BX_ASSERT(wordCount > 0);
-    wordCount = FastRepINSW(edi, DX, wordCount);
+    if (BX_CPU_THIS_PTR get_DF())
+      wordCount = FastRepINSW_DF(edi, DX, wordCount);
+    else
+      wordCount = FastRepINSW(edi, DX, wordCount);
     if (wordCount) {
       // Decrement the ticks count by the number of iterations, minus
       // one, since the main cpu loop will decrement one.  Also,
@@ -586,7 +677,10 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::OUTSW32_DXXw(bxInstruction_c *i)
    */
   if (i->repUsedL() && !BX_CPU_THIS_PTR async_event) {
     Bit32u wordCount = ECX;
-    wordCount = FastRepOUTSW(i->seg(), esi, DX, wordCount);
+    if (BX_CPU_THIS_PTR get_DF())
+      wordCount = FastRepOUTSW_DF(i->seg(), esi, DX, wordCount);
+    else
+      wordCount = FastRepOUTSW(i->seg(), esi, DX, wordCount);
     if (wordCount) {
       // Decrement eCX.  Note, the main loop will decrement 1 also, so
       // decrement by one less than expected, like the case above.
