@@ -10,7 +10,7 @@
 //  Written by Paul Brook
 //  Updated and added to by Benjamin D Lunt (fys [at] fysnet [dot] net)
 //
-//  Copyright (C) 2007-2023  The Bochs Project
+//  Copyright (C) 2007-2026  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -217,7 +217,8 @@ public:
   scsi_device_t(device_image_t *_hdimage, int _tcq,
                scsi_completionfn _completion, void *_dev);
   scsi_device_t(cdrom_base_c *_cdrom, int _tcq,
-               scsi_completionfn _completion, void *_dev);
+               scsi_completionfn _completion, void *_dev,
+               const char *sbtext = "USB-CD");
   virtual ~scsi_device_t(void);
 
   void register_state(bx_list_c *parent, const char *name);

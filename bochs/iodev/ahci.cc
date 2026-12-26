@@ -376,7 +376,8 @@ void bx_ahci_c::attach_device(unsigned port)
   } else if (pr->device_type == AHCI_DEVICE_CDROM) {
     pr->cdrom = DEV_hdimage_init_cdrom(path);
     // the SCSI device executes the ATAPI commands
-    pr->scsi_dev = new scsi_device_t(pr->cdrom, 0, scsi_completion, this);
+    sprintf(sbtext, "SATACD%d", port);
+    pr->scsi_dev = new scsi_device_t(pr->cdrom, 0, scsi_completion, this, sbtext);
     if (SIM->get_param_enum("status", base)->get() == BX_INSERTED) {
       if (pr->cdrom->insert_cdrom()) {
         BX_INFO(("port %d: CD-ROM '%s'", port, path));

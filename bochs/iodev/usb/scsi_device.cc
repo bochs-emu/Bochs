@@ -106,7 +106,8 @@ scsi_device_t::scsi_device_t(device_image_t *_hdimage, int _tcq,
 }
 
 scsi_device_t::scsi_device_t(cdrom_base_c *_cdrom, int _tcq,
-                           scsi_completionfn _completion, void *_dev)
+                           scsi_completionfn _completion, void *_dev,
+                           const char *sbtext)
 {
   type = SCSIDEV_TYPE_CDROM;
   cdrom = _cdrom;
@@ -127,7 +128,7 @@ scsi_device_t::scsi_device_t(cdrom_base_c *_cdrom, int _tcq,
   sprintf(drive_serial_str, "%d", serial_number++);
   seek_timer_index =
     DEV_register_timer(this, seek_timer_handler, 1000, 0, 0, "USB CD seek");
-  statusbar_id = bx_gui->register_statusitem("USB-CD", 1);
+  statusbar_id = bx_gui->register_statusitem(sbtext, 1);
 
   put("SCSICD");
 }
