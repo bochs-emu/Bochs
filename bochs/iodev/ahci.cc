@@ -2563,7 +2563,7 @@ void bx_ahci_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io_len)
         }
         // Bit 5 must be written as 1b since we don't support changing the count of ports per controller
         if ((value8 & 0x20) != 0x20) {
-          BX_ERROR(("SATA Port-to-Controller Config other than 1 mode not implemented."));
+          BX_ERROR(("SATA Port-to-Controller Config other than 1 not implemented."));
         }
         break;
       default:
