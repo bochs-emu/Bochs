@@ -380,6 +380,12 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::linkTrace(bxInstruction_c *i)
     return;
 #endif
 
+#if BX_SUPPORT_MPX
+  // the original branch handler is kept in execute2 which shares storage with the link to the next trace
+  if (i->execute1 == &BX_CPU_C::BxMpxBndRegsInitBranch)
+    return;
+#endif
+
 #define BX_HANDLERS_CHAINING_MAX_LINK_DEPTH 1000
 
   // do not allow extreme trace link depth / avoid host stack overflow
