@@ -323,8 +323,6 @@ struct tcpcb *tcp_close(struct tcpcb *tp)
         slirp->tcp_last_so = &slirp->tcb;
     slirp_unregister_poll_socket(so);
     closesocket(so->s);
-    sbfree(&so->so_rcv);
-    sbfree(&so->so_snd);
     sofree(so);
     return ((struct tcpcb *)0);
 }
@@ -362,7 +360,9 @@ void tcp_sockclosed(struct tcpcb *tp)
 
     case TCPS_SYN_RECEIVED:
     case TCPS_ESTABLISHED:
+        /* Guest closed, start probing peer for keepalive */
         tp->t_state = TCPS_FIN_WAIT_1;
+        tp->t_timer[TCPT_KEEP] = TCPTV_KEEPINTVL;
         break;
 
     case TCPS_CLOSE_WAIT:
@@ -533,6 +533,20 @@ void tcp_connect(struct socket *inso)
         tcp_close(sototcpcb(so)); /* This will sofree() as well */
         return;
     }
+
+    /* Close the accept() socket, set right state */
+    if (inso->so_state & SS_FACCEPTONCE) {
+        /* If we only accept once, close the accept() socket */
+        slirp_unregister_poll_socket(so);
+        closesocket(so->s);
+
+        /* Don't select it yet, even though we have an FD */
+        /* if it's not FACCEPTONCE, it's already NOFDREF */
+        so->so_state = SS_NOFDREF;
+
+        /* We can now replace the socket in so */
+    }
+
     so->s = s;
     slirp_set_nonblock(s);
     slirp_register_poll_socket(so);
@@ -544,16 +558,6 @@ void tcp_connect(struct socket *inso)
     so->fhost.ss = addr;
     sotranslate_accept(so);
 
-    /* Close the accept() socket, set right state */
-    if (inso->so_state & SS_FACCEPTONCE) {
-        /* If we only accept once, close the accept() socket */
-        slirp_unregister_poll_socket(so);
-        closesocket(so->s);
-
-        /* Don't select it yet, even though we have an FD */
-        /* if it's not FACCEPTONCE, it's already NOFDREF */
-        so->so_state = SS_NOFDREF;
-    }
     so->so_state |= SS_INCOMING;
 
     so->so_iptos = tcp_tos(so);
