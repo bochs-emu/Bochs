@@ -44,6 +44,7 @@ case $which_config in
       --enable-usb-ohci \
       --enable-usb-ehci \
       --enable-usb-xhci \
+      --enable-ahci \
       --enable-busmouse \
       --enable-es1370 \
       --enable-e1000 \
@@ -101,6 +102,7 @@ case $which_config in
       --enable-usb-ohci \
       --enable-usb-ehci \
       --enable-usb-xhci \
+      --enable-ahci \
       --enable-cdrom \
       --enable-sb16 \
       --enable-es1370 \
@@ -125,6 +127,7 @@ case $which_config in
       --enable-usb-ohci \
       --enable-usb-ehci \
       --enable-usb-xhci \
+      --enable-ahci \
       --enable-busmouse \
       --enable-sb16 \
       --enable-es1370 \
@@ -148,6 +151,7 @@ case $which_config in
       --enable-usb-ohci \
       --enable-usb-ehci \
       --enable-usb-xhci \
+      --enable-ahci \
       --enable-busmouse \
       --enable-sb16 \
       --enable-es1370 \
