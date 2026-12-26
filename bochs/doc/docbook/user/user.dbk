@@ -4341,7 +4341,8 @@ Default values are:
 <para>
 Example:
 <screen>
-ahci: enabled=1, port0=disk, port0.path=sata.img, port0.mode=flat, port1=cdrom, port1.path=cd.iso, port1.status=inserted
+ahci: enabled=1, port=0, type=disk, path=sata.img, mode=flat
+ahci: port=1, type=cdrom, path=cd.iso, status=inserted
 </screen>
 This enables the experimental AHCI (Serial ATA) host bus adapter, compatible
 with the Intel ICH9 AHCI controller. It has 6 ports (port0 - port5) and each
