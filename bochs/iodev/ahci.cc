@@ -322,7 +322,7 @@ void bx_ahci_c::init(void)
   pci_conf[0x91] = 0x00;
 
   s.cap = (AHCI_MAX_PORTS - 1) | ((AHCI_NUM_CMD_SLOTS - 1) << AHCI_CAP_NCS_SHIFT) |
-          AHCI_CAP_PMD | AHCI_CAP_SAM | (3 << AHCI_CAP_ISS_SHIFT) |
+          AHCI_CAP_PMD | AHCI_CAP_SAM | (3 << AHCI_CAP_ISS_SHIFT) | AHCI_CAP_SAL |
           AHCI_CAP_SCLO | AHCI_CAP_SNCQ | AHCI_CAP_S64A;
   s.pi = (1 << AHCI_MAX_PORTS) - 1;
 
@@ -2554,6 +2554,17 @@ void bx_ahci_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io_len)
       case 0x84:
         // power state
         pci_conf[0x84] = value8 & 0x03;
+        break;
+      case 0x90:
+        // Address Map Register (R/W)
+        // Bits 7:6 must be written as 01b since we don't support changing the mode
+        if ((value8 & 0xc0) != 0x40) {
+          BX_ERROR(("SATA Mode Select other than AHCI mode not implemented."));
+        }
+        // Bit 5 must be written as 1b since we don't support changing the count of ports per controller
+        if ((value8 & 0x20) != 0x20) {
+          BX_ERROR(("SATA Port-to-Controller Config other than 1 mode not implemented."));
+        }
         break;
       default:
         // read-only or not implemented
