@@ -39,6 +39,7 @@ export DLLTOOL
             --enable-usb-ohci \
             --enable-usb-ehci \
             --enable-usb-xhci \
+            --enable-ahci \
             --enable-busmouse \
             --enable-es1370 \
             --enable-e1000 \
