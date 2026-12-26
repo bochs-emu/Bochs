@@ -76,6 +76,8 @@
 #define BX_USE_BINARY_BKWD_ROP
 #include "bitblt.h"
 
+#include "bx_debug/debug.h"
+
 #define LOG_THIS theVoodooDevice->
 
 bx_voodoo_base_c* theVoodooDevice = NULL;
@@ -921,6 +923,10 @@ void bx_voodoo_1_2_c::init_model(void)
   s.vdraw.override_on = 0;
   s.vdraw.screen_update_pending = 0;
   s.vdraw.vsync_usec = 0; // prevents crash in get_retrace
+#if BX_DEBUGGER
+  // register device for the 'info device' command (calls debug_dump())
+  bx_dbg_register_debug_info("voodoo", theVoodooDevice);
+#endif
 }
 
 void bx_voodoo_1_2_c::reset(unsigned type)
@@ -1279,5 +1285,24 @@ void bx_voodoo_1_2_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io
     pci_conf[address+i] = value8;
   }
 }
+
+#if BX_DEBUGGER
+void bx_voodoo_1_2_c::debug_dump(int argc, char **argv)
+{
+  dbg_printf("Voodoo%d adapter\n\n", (s.model == VOODOO_1) ? 1 : 2);
+  if (s.vdraw.override_on) {
+    dbg_printf("Current mode : %u x %u\n", v->fbi.width, v->fbi.height);
+    dbg_printf("Start addresses:\n");
+    dbg_printf("3D display:      0x%08x\n", v->fbi.rgboffs[v->fbi.frontbuf]);
+    dbg_printf("3D draw buffer:  0x%08x\n", v->fbi.rgboffs[v->fbi.backbuf]);
+    dbg_printf("3D depth buffer: 0x%08x\n", v->fbi.auxoffs);
+  } else {
+    dbg_printf("Output disabled\n");
+  }
+  if (argc > 0) {
+    dbg_printf("\nAdditional options not supported\n");
+  }
+}
+#endif
 
 #endif // BX_SUPPORT_PCI && BX_SUPPORT_VOODOO

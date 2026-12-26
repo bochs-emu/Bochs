@@ -110,6 +110,9 @@ public:
   virtual void update_screen_start(void);
 
   virtual void pci_write_handler(Bit8u address, Bit32u value, unsigned io_len);
+#if BX_DEBUGGER
+  virtual void debug_dump(int argc, char **argv);
+#endif
 
 private:
   static bool mem_read_handler(bx_phy_address addr, unsigned len, void *data, void *param);
