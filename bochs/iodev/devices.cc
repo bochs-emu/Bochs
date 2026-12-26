@@ -232,11 +232,17 @@ void bx_devices_c::init(BX_MEM_C *newmem)
         } else {
           BX_ERROR(("ICH7 IDE not supported by PCI chipset"));
         }
+      } else if (!strcmp(argv[i], "nopit")) {
+        pci.advopts |= BX_PCI_ADVOPT_NOPIT;
       } else {
         BX_ERROR(("Unknown advanced PCI option '%s'", argv[i]));
       }
       free(argv[i]);
       argv[i] = NULL;
+    }
+    // if the user used both the "nopit" and the "nohpet" options, give a panic
+    if ((pci.advopts & (BX_PCI_ADVOPT_NOPIT | BX_PCI_ADVOPT_NOHPET)) == (BX_PCI_ADVOPT_NOPIT | BX_PCI_ADVOPT_NOHPET)) {
+      BX_PANIC(("Both NoPIT and NoHPET options where given..."));
     }
     PLUG_load_plugin(pci, PLUGTYPE_CORE);
     PLUG_load_plugin(pci2isa, PLUGTYPE_CORE);
@@ -263,7 +269,15 @@ void bx_devices_c::init(BX_MEM_C *newmem)
   PLUG_load_plugin(cmos, PLUGTYPE_CORE);
   PLUG_load_plugin(dma, PLUGTYPE_CORE);
   PLUG_load_plugin(pic, PLUGTYPE_CORE);
-  PLUG_load_plugin(pit, PLUGTYPE_CORE);
+#if BX_SUPPORT_PCI
+  if (!pci.enabled || (pci.advopts & BX_PCI_ADVOPT_NOPIT) == 0) {
+#endif
+    PLUG_load_plugin(pit, PLUGTYPE_CORE);
+#if BX_SUPPORT_PCI
+  } else {
+    BX_INFO(("PIT device loading disabled"));
+  }
+#endif
   if (pluginVgaDevice == &stubVga) {
     PLUG_load_plugin_var(BX_PLUGIN_VGA, PLUGTYPE_VGA);
   }
