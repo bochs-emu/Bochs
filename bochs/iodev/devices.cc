@@ -242,7 +242,7 @@ void bx_devices_c::init(BX_MEM_C *newmem)
     }
     // if the user used both the "nopit" and the "nohpet" options, give a panic
     if ((pci.advopts & (BX_PCI_ADVOPT_NOPIT | BX_PCI_ADVOPT_NOHPET)) == (BX_PCI_ADVOPT_NOPIT | BX_PCI_ADVOPT_NOHPET)) {
-      BX_PANIC(("Both NoPIT and NoHPET options where given..."));
+      BX_PANIC(("The options 'nopit' and 'nohpet' are mutually exclusive"));
     }
     PLUG_load_plugin(pci, PLUGTYPE_CORE);
     PLUG_load_plugin(pci2isa, PLUGTYPE_CORE);

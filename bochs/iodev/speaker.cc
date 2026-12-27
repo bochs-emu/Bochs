@@ -212,7 +212,7 @@ void bx_speaker_c::init(void)
   // Read in values from config interface
   bx_list_c *base = (bx_list_c*) SIM->get_param(BXPN_SOUND_SPEAKER);
   // Check if the device is disabled or not configured
-  if (!SIM->get_param_bool("enabled", base)->get()) {
+  if (!SIM->get_param_bool("enabled", base)->get() || !PLUG_device_present("pit", 1)) {
     BX_INFO(("PC speaker output disabled"));
     // mark unused plugin for removal
     ((bx_param_bool_c*)((bx_list_c*)SIM->get_param(BXPN_PLUGIN_CTRL))->get_by_name("speaker"))->set(0);

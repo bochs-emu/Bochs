@@ -1,5 +1,5 @@
 .\"Document Author:  Timothy R. Butler   -   tbutler@uninetsolutions.com"
-.TH bochsrc 5 "10 Dec 2026" "bochsrc" "The Bochs Project"
+.TH bochsrc 5 "27 Dec 2026" "bochsrc" "The Bochs Project"
 .\"SKIP_SECTION"
 .SH NAME
 bochsrc \- Configuration file for Bochs.
@@ -547,6 +547,8 @@ it possible to disable them. The option 'noagp' disables the incomplete AGP
 subsystem of the i440BX chipset.
 If PCI is enabled, the 'nofdc' option disables the FDC if no floppy drive
 is configured.
+If PCI is enabled, the 'nopit' option disables the legacy PIT 8254 timer.
+This option needs OVMF to boot - the Bochs BIOS hangs at startup.
 The option 'ich7ide' makes the PCI IDE controller report the ICH7 IDE
 device ID instead of the PIIX3/PIIX4 one (required by Mac OS X guests,
 which have no PIIX IDE driver). The controller still works in the legacy
