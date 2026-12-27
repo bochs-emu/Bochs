@@ -552,7 +552,9 @@ void BX_CPU_C::deliver_SIPI(unsigned vector)
 
 void BX_CPU_C::deliver_INIT(void)
 {
-  if (! is_masked_event(BX_EVENT_INIT)) {
+  // INIT is always latched, blocked INIT (VMX root operation) remains pending
+  // until unblocked, INIT received in wait-for-SIPI state is discarded
+  if (BX_CPU_THIS_PTR activity_state != BX_ACTIVITY_STATE_WAIT_FOR_SIPI) {
     signal_event(BX_EVENT_INIT);
   }
 }

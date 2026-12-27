@@ -169,6 +169,7 @@ void BX_CPU_C::enter_sleep_state(unsigned state)
 
   case BX_ACTIVITY_STATE_WAIT_FOR_SIPI:
     mask_event(BX_EVENT_INIT | BX_EVENT_SMI | BX_EVENT_NMI); // FIXME: all events should be masked
+    clear_event(BX_EVENT_INIT); // pending INIT is discarded in wait-for-SIPI state
     // fall through - mask interrupts as well
 
   case BX_ACTIVITY_STATE_SHUTDOWN:

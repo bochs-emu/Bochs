@@ -3627,7 +3627,9 @@ void BX_CPP_AttrRegparmN(1) BX_CPU_C::VMLAUNCH(bxInstruction_c *i)
 
   BX_CPU_THIS_PTR in_vmx_guest = true;
 
-  unmask_event(BX_EVENT_INIT);
+  // INIT is not blocked in VMX non-root operation unless the guest is in wait-for-SIPI state
+  if (BX_CPU_THIS_PTR activity_state != BX_ACTIVITY_STATE_WAIT_FOR_SIPI)
+    unmask_event(BX_EVENT_INIT);
 
   if (vm->vmexec_ctrls1.TSC_OFFSET())
     BX_CPU_THIS_PTR tsc_offset = VMread64(VMCS_64BIT_CONTROL_TSC_OFFSET);
