@@ -110,6 +110,8 @@ void sofree(struct socket *so)
     if (so->so_tcpcb) {
         free(so->so_tcpcb);
     }
+    sbfree(&so->so_rcv);
+    sbfree(&so->so_snd);
     free(so);
 }
 

@@ -325,7 +325,7 @@ Changes after Bochs 3.1 release:
       stopping the inactive DAC keeps the active one playing
     - SB16, ES1370: MIDI delta times and OPL timers are computed on demand from the emulated time (no periodic timers, faster emulation)
   - Networking
-    - Updated builtin slirp to libslirp 4.9.7 (including upstream security fixes)
+    - Updated builtin slirp to libslirp 4.9.9 (including upstream security fixes)
     - Fixed many guest-triggerable host memory corruptions and out of bounds accesses (NE2000, E1000, PCI Pseudo-NIC, vnet, tap, FreeBSD backend)
     - vnet: TFTP and FTP file access is restricted to the server root directory
     - vnet: no more network stall when the NIC is not ready to receive, fixed TFTP uploads and downloads of large files

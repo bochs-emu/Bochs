@@ -4,7 +4,7 @@
  * Bochs additions: write support, 'blksize' and 'timeout' options
  *
  * Copyright (C) 2004       Magnus Damm <damm@opensource.se>
- * Copyright (C) 2014-2024  The Bochs Project
+ * Copyright (C) 2014-2026  The Bochs Project
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -396,9 +396,17 @@ static void tftp_parse_options(struct tftp_session *spt, struct tftp_t *tp, int 
       spt->nb_options++;
     } else if (strcasecmp(key, "blksize") == 0) {
       int blksize = atoi(value);
+      size_t room = tftp_room(spt)
+                    - sizeof(tp->hdr.tp_op)
+                    - sizeof(tp->x.tp_data.tp_block_nr);
+
       spt->blksize_val = blksize;
       if ((blksize < 1) || (blksize > 65535)) {
         spt->blksize_val = TFTP_DEFAULT_BLKSIZE;
+      }
+      /* Accept blksize up to what fits in one packet */
+      if (spt->blksize_val > room) {
+        spt->blksize_val = (uint16_t) room;
       }
 
       spt->option_name[spt->nb_options] = "blksize";
