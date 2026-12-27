@@ -982,6 +982,13 @@ VMX_error_code BX_CPU_C::VMenterLoadCheckVmControls(void)
     return VMXERR_VMENTRY_INVALID_VM_CONTROL_FIELD;
   }
 
+  if (vm->vmentry_ctrls.SMM_ENTER()) {
+    if (! BX_CPU_THIS_PTR in_smm) {
+      BX_ERROR(("VMFAIL: VMENTRY from outside SMM with entry to SMM control enabled"));
+      return VMXERR_VMENTRY_INVALID_VM_CONTROL_FIELD;
+    }
+  }
+
   if (vm->vmentry_ctrls.DEACTIVATE_DUAL_MONITOR_TREATMENT()) {
     if (! BX_CPU_THIS_PTR in_smm) {
       BX_ERROR(("VMFAIL: VMENTRY from outside SMM with dual-monitor treatment enabled"));
