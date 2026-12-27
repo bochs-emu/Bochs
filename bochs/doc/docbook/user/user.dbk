@@ -4483,9 +4483,10 @@ and continue), report (print information to the console or log file), or ignore
 <para>
 In Bochs compiled with the internal debugger the "ask" dialog also offers to
 continue in the debugger. If Bochs was started without the <option>-dbg</option>
-option, this choice activates the debugger at runtime (textconfig and the win32
-dialog, currently with the win32, sdl2 and x11 display libraries). Pressing Ctrl-C in the console while Bochs runs without the debugger
-raises a panic, so with action=ask it shows the same dialog.
+option, this choice activates the debugger at runtime (currently with the win32
+and x11 display libraries, with sdl2 only if the debugger gui is selected, see
+<xref linkend="internal-debugger">). Pressing Ctrl-C in the console while Bochs
+runs without the debugger raises a panic, so with action=ask it shows the same dialog.
 </para>
 
 <para>
@@ -4525,8 +4526,9 @@ This defines the parameters of the Bochs internal debugger.
 If this parameter is set to 'true' or '1' the debugger is started on startup,
 same as the command line option <option>-dbg</option> (the configuration menu
 is skipped). If set to 'false' or '0' (default) Bochs is started without the
-debugger, it could be activated at runtime (currently with the win32 display
-library only, see <xref linkend="internal-debugger">).
+debugger, it could be activated at runtime (currently with the win32 and x11
+display libraries, with sdl2 only if the debugger gui is selected with the
+<command>gui</command> parameter, see <xref linkend="internal-debugger">).
 </para>
 <para><command>log</command></para>
 <para>
@@ -4541,8 +4543,8 @@ and forces the usage of an ini file from BXSHARE path. The gui parameter is
 available only if Bochs is built with debugger gui support. The debugger
 gui starts on startup with the command line option '-dbg' or with the
 <command>activate</command> parameter, without them the debugger gui is
-started when the debugger is activated at runtime (currently with the win32
-display library only).
+started when the debugger is activated at runtime (currently with the win32,
+sdl2 and x11 display libraries).
 </para>
 </section>
 
@@ -5345,9 +5347,10 @@ debugger. The useless cpu instruction XCHGW REGW, REGW causes Bochs to enter the
 debugger mode. This might be useful for software development.
 If Bochs was started without the debugger enabled (no <option>-dbg</option>
 command line option), the magic breakpoint activates the internal debugger
-and the simulation continues in the debugger mode (currently with the win32
-display library only, otherwise the magic breakpoint is ignored).
-Note: with the win32 display library the magic breakpoint is no longer ignored
+and the simulation continues in the debugger mode (currently with the win32 and
+x11 display libraries, with sdl2 only if the debugger gui is selected with
+<option>debugger: gui=1</option>, otherwise the magic breakpoint is ignored).
+Note: with these display libraries the magic breakpoint is no longer ignored
 when Bochs is started without <option>-dbg</option>, use <option>enabled=0</option> to disable it.
 <screen>
   cx dx bx sp bp si di
@@ -5901,7 +5904,8 @@ behavoiur of Bochs at runtime if you click on one of these buttons:
 <para>debugger button</para>
 <para>
   This button is present only if Bochs is compiled with the internal debugger
-  (currently win32, sdl2 and x11). If Bochs was started without the <option>-dbg</option>
+  (currently win32, x11 and sdl2). With sdl2 it also requires the debugger gui
+  to be selected (<option>debugger: gui=1</option>). If Bochs was started without the <option>-dbg</option>
   option, it activates the internal debugger at runtime (see
   <xref linkend="internal-debugger">). If the debugger is active and the simulation
   is running, it breaks into the debugger like pressing Ctrl-C in the console.
@@ -6083,8 +6087,8 @@ a specific device, you can change the log options for this device only to get
 more information (e.g. report debug messages).
 </para>
 <para>
-If Bochs is compiled with the internal debugger and the win32, sdl2 or x11 display
-library is used, the text mode runtime menu has
+If Bochs is compiled with the internal debugger and the win32, x11 or sdl2 display
+library is used (sdl2 only if the debugger gui is selected), the text mode runtime menu has
 the additional choice "Continue and enter debugger" and the win32 runtime dialog
 has a "Debugger" button. Both continue the simulation and activate the internal
 debugger at runtime (or break into it if it is already active).
@@ -7569,13 +7573,15 @@ simulation at full speed as if Bochs was started without the debugger.
 Breakpoints, watchpoints and other debugger settings are kept but they are
 inactive until the debugger is activated again by one of the methods above or a
 time breakpoint (<command>sb</command>, <command>sba</command>).
-Activating the debugger at runtime is currently supported with the win32
-display library only. It starts the debugger gui if it is selected with the
+Activating the debugger at runtime is currently supported with the win32, x11
+and sdl2 display libraries. It starts the debugger gui if it is selected with the
 <option>gui</option> parameter of the <option>debugger</option> bochsrc option
-(requires the win32 config interface), the command line debugger otherwise.
-With other display
-libraries the debugger could only be started with the <option>-dbg</option>
-option and after <command>detach</command> it cannot be activated again.
+(requires the win32 config interface on Windows), the command line debugger
+otherwise. The sdl2 display library supports the activation at runtime only for
+the debugger gui (<option>debugger: gui=1</option>), since the simulation window
+would freeze while the command line debugger waits for a command.
+With other display libraries and with sdl2 without the debugger gui the debugger
+could only be started with the <option>-dbg</option> option and after <command>detach</command> it cannot be activated again.
 With the debugger gui the <command>detach</command> command keeps the debugger
 gui window open, its Break button activates the debugger again.
 </para>
@@ -7999,7 +8005,7 @@ does the same without any command line option.
 </para>
 <para>
 With the win32, sdl2 and x11 display libraries the GUI debugger can also be started at runtime
-(sdl2 on Windows requires the win32 config interface):
+(on Windows this requires the win32 config interface):
 if Bochs was started without <option>-dbg</option> and the <option>gui</option>
 parameter of the <option>debugger</option> bochsrc option is set, the GUI debugger
 window is opened when the debugger is activated (debugger button, magic breakpoint,

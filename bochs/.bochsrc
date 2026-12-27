@@ -881,7 +881,8 @@ debug: action=ignore
 #  startup, same as the command line option '-dbg' (the configuration menu
 #  is skipped). If set to 'false' or '0' (default) Bochs is started without
 #  the debugger, it could be activated at runtime (currently with the win32
-#  display library only).
+#  and x11 display libraries, with sdl2 only if the debugger gui is selected
+#  with 'gui=1').
 #
 #  LOG:
 #  Give the path of the log file you'd like Bochs to log debugger output.
@@ -894,7 +895,8 @@ debug: action=ignore
 #  available only if Bochs is built with debugger gui support. The debugger
 #  gui starts on startup with the command line option '-dbg' or with
 #  'activate=1', without them the debugger gui is started when the debugger
-#  is activated at runtime (currently with the win32 display library only).
+#  is activated at runtime (currently with the win32, sdl2 and x11 display
+#  libraries).
 #
 # Example:
 #   debugger: log=./debugger.out, gui=true
@@ -1339,7 +1341,8 @@ speaker: enabled=1, mode=sound, volume=8
 # Bochs to enter the debugger mode. This might be useful for software
 # development. If Bochs was started without the debugger enabled (no -dbg
 # command line option), the magic breakpoint activates the internal debugger
-# (currently with the win32 display library only).
+# (currently with the win32 and x11 display libraries, with sdl2 only if the
+# debugger gui is selected with 'debugger: gui=1').
 # Use enabled=0 to disable the magic breakpoint.
 #
 # You can specify multiple at once:

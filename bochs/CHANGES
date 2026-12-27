@@ -52,7 +52,7 @@ Changes after Bochs 3.1 release:
   - Activation of the internal debugger at runtime, when Bochs compiled with the internal debugger
     was started without -dbg option (currently with the win32, sdl2 and x11 display libraries). The gui debugger
     is activated if it is selected with 'debugger: gui=1' (win32 or GTK debugger gui),
-    the command line debugger otherwise:
+    the command line debugger otherwise (win32 and x11 only, sdl2 supports only the gui debugger):
     - Magic breakpoint activates the debugger. Use 'magic_break: enabled=0' to disable it.
     - New debugger button in the win32, sdl2 and x11 headerbar (also win32 and sdl2 command mode key 'd'), it breaks
       into the debugger if it is already active
@@ -64,7 +64,8 @@ Changes after Bochs 3.1 release:
   - Added 'detach' debugger command: leave the debugger and continue simulation at full speed without it,
     the debugger is activated again by magic breakpoint or time breakpoint. With the gui debugger its
     window stays open and its Break button activates the debugger again.
-    With display libraries other than win32, sdl2 and x11 the debugger cannot be activated again after 'detach'.
+    With display libraries other than win32, x11 and sdl2 (gui debugger only) the debugger cannot be activated
+    again after 'detach'.
 
 - Enhanced (gui) debugger enhancements and bugfixes
   - Editing memory in linear memory dump translates the linear address (bytes were written to physical address equal to the linear address)

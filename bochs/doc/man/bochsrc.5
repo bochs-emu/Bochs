@@ -908,6 +908,14 @@ Example:
 .I "debugger:"
 This defines the parameters of the Bochs internal debugger.
 
+activate
+
+If this parameter is set to 'true' or '1' the debugger is started on startup,
+same as the command line option '-dbg'. If set to 'false' or '0' (default)
+Bochs is started without the debugger, it could be activated at runtime
+(currently with the win32 and x11 display libraries, with sdl2 only if the
+debugger gui is selected with 'gui=1').
+
 log
 
 Give the path of the log file you'd like Bochs to log debugger output.
@@ -918,11 +926,14 @@ gui
 If this parameter is set to 'true' or '1' the debugger gui is used instead
 of the command line version. The special value 'globalini' enables the gui
 and forces the usage of an ini file from BXSHARE path. The gui parameter is
-available only if Bochs is built with debugger gui support and the debugger
-is activated with the command line option '-dbg'.
+available only if Bochs is built with debugger gui support. The debugger gui
+starts on startup with the command line option '-dbg' or with 'activate=1',
+without them it is started when the debugger is activated at runtime (currently
+with the win32, sdl2 and x11 display libraries).
 
 Examples:
   debugger: log=debugger.out, gui=true
+  debugger: activate=1, gui=true
   debugger: log=/dev/null       (unix only)
   debugger: log=-
 
