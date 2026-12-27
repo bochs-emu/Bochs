@@ -1,6 +1,6 @@
 Changes after Bochs 3.1 release:
 
-(up to date with commits done till 25 Dec 2026)
+(up to date with commits done till 27 Dec 2026)
 
 - CPU emulation and instrumentation
   ! CPUDB: Added AMD Zen3 (Vermeer) CPUID model (features X2APIC, CLWB, UMIP, PKU, CET, VAES, RDPID + introduces CPUID 0x80000021: AMD Extended Feature Identification 2)
@@ -154,6 +154,8 @@ Changes after Bochs 3.1 release:
     - Fixed spurious rejection of read-only memory handlers (e.g. PCI option ROM) after other memory handlers were unregistered (#932)
     - Added 'ich7ide' choice to pci advopts (pci: advopts=ich7ide)
       Report the PCI IDE controller as ICH7 IDE (stock Mac OS X has no driver for PIIX IDE)
+    - Added 'nopit' choice to pci advopts (pci: advopts=nopit)
+      Disable the legacy PIT 8254 timer and the PC speaker (requires OVMF, the Bochs BIOS hangs at startup)
   - VGA
     - Setting wrong VBE "dispi ID" do not cause PANIC anymore
     - Fixed guest-to-host heap buffer overflow in text mode with high CRTC start address
