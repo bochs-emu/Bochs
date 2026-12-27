@@ -78,6 +78,7 @@
 #define AHCI_CAP_PMD         (1 << 15)
 #define AHCI_CAP_SAM         (1 << 18)
 #define AHCI_CAP_ISS_SHIFT   20
+#define AHCI_CAP_SAL         (1 << 25)
 #define AHCI_CAP_SCLO        (1 << 24)
 #define AHCI_CAP_SNCQ        (1 << 30)
 #define AHCI_CAP_S64A        (1u << 31)
