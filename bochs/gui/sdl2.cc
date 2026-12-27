@@ -1427,11 +1427,7 @@ void bx_sdl2_gui_c::graphics_tile_update_in_place(unsigned x0, unsigned y0,
 // debugger is active the debugger button breaks into it.
 bool bx_sdl2_gui_c::debugger_activation_allowed()
 {
-#ifdef WIN32
-  return 1;
-#else
   return bx_dbg.debugger_gui;
-#endif
 }
 
 #if BX_DEBUGGER_GUI
