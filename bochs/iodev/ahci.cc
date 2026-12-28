@@ -2214,32 +2214,22 @@ bool bx_ahci_c::cmd_exec_dev_diagnostic(unsigned port)
 // ATAPI device (QEMU hw/ide/atapi.c transport, the commands are executed
 // by the SCSI device)
 
-#define ATAPI_ALLOW_UA  0x01  // allowed while UNIT ATTENTION is pending
-#define ATAPI_NONDATA   0x02  // never transfers data
-#define ATAPI_CONDDATA  0x04  // transfers data depending on the CDB
+#define ATAPI_DEFAULT_BCL 0xfffe // default byte count limit of PIO data transfers
 
 #define ATAPI_ASC_MEDIUM_MAY_HAVE_CHANGED 0x28
 #define ATAPI_ASC_MEDIUM_NOT_PRESENT      0x3a
 
-static unsigned ahci_atapi_cmd_flags(Bit8u cmd)
+// commands allowed while UNIT ATTENTION is pending
+static bool ahci_atapi_allow_ua(Bit8u cmd)
 {
   switch (cmd) {
     case 0x03: // REQUEST SENSE
     case 0x12: // INQUIRY
     case 0x46: // GET CONFIGURATION
     case 0x4a: // GET EVENT STATUS NOTIFICATION
-      return ATAPI_ALLOW_UA;
-    case 0x00: // TEST UNIT READY
-    case 0x1b: // START STOP UNIT
-    case 0x1e: // PREVENT ALLOW MEDIUM REMOVAL
-    case 0x2b: // SEEK
-    case 0x35: // SYNCHRONIZE CACHE
-    case 0xbb: // SET CD SPEED
-      return ATAPI_NONDATA;
-    case 0xbe: // READ CD
-      return ATAPI_CONDDATA;
+      return true;
     default:
-      return 0;
+      return false;
   }
 }
 
@@ -2305,6 +2295,7 @@ void bx_ahci_c::atapi_identify(unsigned port)
   ahci_put_le16(p, 72, 30);
   ahci_put_le16(p, 80, 0x1e);              // ATA/ATAPI-1 -> ATA/ATAPI-4
   ahci_put_le16(p, 88, 0x3f | (1 << 13));  // UDMA0-5 supported, UDMA5 selected
+  ahci_put_le16(p, 125, ATAPI_DEFAULT_BCL); // byte count limit used if the host sets it to 0
 }
 
 bool bx_ahci_c::cmd_identify_packet(unsigned port)
@@ -2348,17 +2339,17 @@ void bx_ahci_c::atapi_cmd(unsigned port)
 {
   ahci_port_t *pr = &s.port[port];
   Bit8u cmd = pr->atapi_packet[0];
-  unsigned flags = ahci_atapi_cmd_flags(cmd);
+  bool allow_ua = ahci_atapi_allow_ua(cmd);
 
   BX_DEBUG(("port %d: ATAPI command 0x%02x", port, cmd));
-  // while UNIT ATTENTION is pending only the commands flagged ALLOW_UA run
-  if ((pr->scsi_dev->get_sense_key() == SENSE_UNIT_ATTENTION) && !(flags & ATAPI_ALLOW_UA)) {
+  // while UNIT ATTENTION is pending only a few commands are allowed
+  if ((pr->scsi_dev->get_sense_key() == SENSE_UNIT_ATTENTION) && !allow_ua) {
     atapi_check_status(port);
     return;
   }
   // a changed CD is reported as ejected and then as loaded, so that guests
   // not using GET EVENT STATUS NOTIFICATION detect the tray open/close
-  if (!(flags & ATAPI_ALLOW_UA) && pr->scsi_dev->get_inserted() && pr->cdrom_changed) {
+  if (!allow_ua && pr->scsi_dev->get_inserted() && pr->cdrom_changed) {
     if (pr->cdrom_changed == 1) {
       pr->scsi_dev->set_sense(SENSE_NOT_READY, ATAPI_ASC_MEDIUM_NOT_PRESENT, 0);
       atapi_cmd_error(port, SENSE_NOT_READY);
@@ -2368,13 +2359,6 @@ void bx_ahci_c::atapi_cmd(unsigned port)
       atapi_cmd_error(port, SENSE_UNIT_ATTENTION);
       pr->cdrom_changed = 0;
     }
-    return;
-  }
-  // a PIO data command needs a byte count limit, the command is aborted
-  // at the ATA level without one
-  if (!(flags & (ATAPI_NONDATA | ATAPI_CONDDATA)) && !pr->atapi_dma &&
-      (atapi_byte_count_limit(port) == 0)) {
-    abort_command(port);
     return;
   }
 
@@ -2459,7 +2443,8 @@ Bit32u bx_ahci_c::atapi_byte_count_limit(unsigned port)
   const ahci_drive_t *d = &s.port[port].drive;
   Bit32u bcl = d->lcyl | (d->hcyl << 8);
 
-  return (bcl == 0xffff) ? 0xfffe : bcl;
+  // 0 selects the default limit reported in IDENTIFY PACKET DEVICE word 125
+  return ((bcl == 0) || (bcl == 0xffff)) ? ATAPI_DEFAULT_BCL : bcl;
 }
 
 // PIO data-in: size bytes from the SCSI device in DRQ blocks of at most the
