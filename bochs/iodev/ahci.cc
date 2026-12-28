@@ -71,6 +71,12 @@
 
 bx_ahci_c *theAHCI = NULL;
 
+// i/o BAR: legacy bus master IDE registers (00h - 0Fh), Index-Data Pair (Index: word/dword, Data: dword only)
+static const Bit8u ahci_idp_iomask[AHCI_IDP_BAR_SIZE] = {
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  6, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+
 static const char *ahci_device_type_names[] = { "none", "disk", "cdrom", NULL };
 
 // builtin configuration handling functions
@@ -297,15 +303,23 @@ void bx_ahci_c::init(void)
 
   // Intel ICH9 6-port SATA AHCI controller
   init_pci_conf(0x8086, 0x2922, 0x02, 0x010601, 0x00, BX_PCI_INTA);
+  init_bar_io(AHCI_IDP_BAR, AHCI_IDP_BAR_SIZE, idp_read_handler, idp_write_handler, &ahci_idp_iomask[0]);
   init_bar_mem(5, AHCI_MMIO_SIZE, mem_read_handler, mem_write_handler);
   pci_conf[0x06] = 0x10; // capabilities list
   pci_conf[0x07] = 0x02; // DEVSEL timing medium
   pci_conf[0x34] = 0x80; // capabilities pointer
-  // PCI power management capability (no next capability)
+  // PCI power management capability (next: SATA capability)
   pci_conf[0x80] = 0x01;
-  pci_conf[0x81] = 0x00;
+  pci_conf[0x81] = 0xa8;
   pci_conf[0x82] = 0x03; // PM spec version 1.2
   pci_conf[0x83] = 0x00;
+  // SATA capability (no next capability), locates the Index-Data Pair
+  pci_conf[0xa8] = 0x12;
+  pci_conf[0xa9] = 0x00;
+  pci_conf[0xaa] = 0x10; // SATA capability revision 1.0
+  pci_conf[0xab] = 0x00;
+  // SATACR1: BAROFST (bits 23:4, in dwords), BARLOC (bits 3:0, BAR config register in dwords)
+  pci_conf[0xac] = ((AHCI_IDP_INDEX >> 2) << 4) | ((0x10 >> 2) + AHCI_IDP_BAR);
 
   // ICH8: section 12.1.33 (byte sized)
   // ICH9: section 14.1.30 (word sized)
@@ -411,6 +425,7 @@ void bx_ahci_c::reset(unsigned type)
     pci_conf[0x85] = 0x00;
     pci_conf[0x90] = 0x60;
     pci_conf[0x91] = 0x00;
+    s.idp_index = 0;
     for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
       s.port[p].clb = 0;
       s.port[p].clbu = 0;
@@ -439,6 +454,7 @@ void bx_ahci_c::register_state(void)
   register_pci_state(list);
   BXRS_HEX_PARAM_FIELD(list, ghc, s.ghc);
   BXRS_HEX_PARAM_FIELD(list, is, s.is);
+  BXRS_HEX_PARAM_FIELD(list, idp_index, s.idp_index);
   for (unsigned p = 0; p < AHCI_MAX_PORTS; p++) {
     sprintf(name, "port%d", p);
     bx_list_c *port = new bx_list_c(list, name);
@@ -791,6 +807,48 @@ bool bx_ahci_c::mem_write_handler(bx_phy_address addr, unsigned len, void *data,
     theAHCI->write_reg(dword_offset, value, byte_mask);
   }
   return true;
+}
+
+// Index-Data Pair: access to the memory mapped registers through i/o ports
+
+Bit32u bx_ahci_c::idp_read_handler(void *this_ptr, Bit32u address, unsigned io_len)
+{
+  bx_ahci_c *class_ptr = (bx_ahci_c *) this_ptr;
+  Bit32u offset = address - class_ptr->pci_bar[AHCI_IDP_BAR].addr;
+  Bit32u value = 0;
+
+  switch (offset) {
+    case AHCI_IDP_INDEX:
+      value = class_ptr->s.idp_index;
+      break;
+    case AHCI_IDP_DATA:
+      value = class_ptr->read_reg(class_ptr->s.idp_index);
+      BX_DEBUG(("IDP read  0x%03x = 0x%08x", class_ptr->s.idp_index, value));
+      break;
+    default:
+      // legacy bus master IDE registers are not implemented
+      break;
+  }
+  return value;
+}
+
+void bx_ahci_c::idp_write_handler(void *this_ptr, Bit32u address, Bit32u value, unsigned io_len)
+{
+  bx_ahci_c *class_ptr = (bx_ahci_c *) this_ptr;
+  Bit32u offset = address - class_ptr->pci_bar[AHCI_IDP_BAR].addr;
+
+  switch (offset) {
+    case AHCI_IDP_INDEX:
+      class_ptr->s.idp_index = value & (AHCI_MMIO_SIZE - 1) & ~3;
+      break;
+    case AHCI_IDP_DATA:
+      BX_DEBUG(("IDP write 0x%03x = 0x%08x", class_ptr->s.idp_index, value));
+      class_ptr->write_reg(class_ptr->s.idp_index, value, 0xffffffff);
+      break;
+    default:
+      // legacy bus master IDE registers are not implemented
+      break;
+  }
 }
 
 Bit32u bx_ahci_c::read_reg(Bit32u offset)
@@ -2539,8 +2597,8 @@ void bx_ahci_c::pci_write_handler(Bit8u address, Bit32u value, unsigned io_len)
     Bit8u value8 = (value >> (i*8)) & 0xff;
     switch (address + i) {
       case 0x04:
-        // memory space and bus master enable, no i/o space
-        pci_conf[0x04] = value8 & 0x06;
+        // i/o space, memory space and bus master enable
+        pci_conf[0x04] = value8 & 0x07;
         break;
       case 0x05:
         // interrupt disable
