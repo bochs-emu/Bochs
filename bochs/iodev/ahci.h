@@ -391,7 +391,7 @@ private:
   void write_fis_sdb(unsigned port, Bit32u finished);
   void cmd_done(unsigned port);
   bool write_fis_d2h(unsigned port, bool d2h_fis_i);
-  void write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i);
+  void write_fis_pio(unsigned port, Bit16u len, bool to_host, bool pio_fis_i);
   int  prdt_transfer(unsigned port, Bit8u *buf, Bit32u len, bool to_guest);
   void commit_buf(unsigned port, Bit32u tx_bytes);
 
