@@ -1288,7 +1288,7 @@ bool bx_ahci_c::write_fis_d2h(unsigned port, bool d2h_fis_i)
   return true;
 }
 
-void bx_ahci_c::write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i)
+void bx_ahci_c::write_fis_pio(unsigned port, Bit16u len, bool to_host, bool pio_fis_i)
 {
   ahci_port_t *pr = &s.port[port];
   const ahci_drive_t *d = &pr->drive;
@@ -1299,7 +1299,8 @@ void bx_ahci_c::write_fis_pio(unsigned port, Bit16u len, bool pio_fis_i)
   }
   memset(fis, 0, sizeof(fis));
   fis[0] = AHCI_FIS_TYPE_PIO_SETUP;
-  fis[1] = pio_fis_i ? (1 << 6) : 0;
+  fis[1] = (to_host ? (1 << 5) : 0) |  // direction bit (device to host)
+           (pio_fis_i ? (1 << 6) : 0); // interrupt bit
   fis[2] = d->status;
   fis[3] = d->error;
   fis[4] = d->sector;
@@ -1710,7 +1711,9 @@ void bx_ahci_c::pio_transfer(unsigned port, Bit32u size)
   // only triggered after data is received. The device sets the I bit for
   // device to host transfers and for host to device DRQs after the first.
   bool pio_fis_i = pr->done_first_drq || (!is_atapi && !is_write);
-  write_fis_pio(port, (Bit16u) size, pio_fis_i);
+  // the ATAPI command packet is always sent to the device
+  bool to_host = !is_write && (!is_atapi || pr->done_first_drq);
+  write_fis_pio(port, (Bit16u) size, to_host, pio_fis_i);
 
   if (!is_atapi || pr->done_first_drq) {
     if (size > 0) {
