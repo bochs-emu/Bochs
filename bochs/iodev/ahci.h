@@ -34,6 +34,11 @@
 #define AHCI_MAX_PORTS       6
 #define AHCI_NUM_CMD_SLOTS   32
 #define AHCI_MMIO_SIZE       0x1000
+// Index-Data Pair (spec 10.14), located at offset 10h of the i/o BAR like ICH9
+#define AHCI_IDP_BAR         4
+#define AHCI_IDP_BAR_SIZE    32
+#define AHCI_IDP_INDEX       0x10
+#define AHCI_IDP_DATA        0x14
 // delay from command issue to command execution, in microseconds
 #define AHCI_CMD_DELAY       10
 
@@ -350,6 +355,9 @@ public:
   static bool mem_read_handler(bx_phy_address addr, unsigned len, void *data, void *param);
   static bool mem_write_handler(bx_phy_address addr, unsigned len, void *data, void *param);
 
+  static Bit32u idp_read_handler(void *this_ptr, Bit32u address, unsigned io_len);
+  static void idp_write_handler(void *this_ptr, Bit32u address, Bit32u value, unsigned io_len);
+
   Bit32u read_reg(Bit32u offset);
   void write_reg(Bit32u offset, Bit32u value, Bit32u byte_mask);
 
@@ -456,6 +464,7 @@ private:
     Bit32u ghc;
     Bit32u is;
     Bit32u pi;
+    Bit32u idp_index;
     ahci_port_t port[AHCI_MAX_PORTS];
   } s;
 };
