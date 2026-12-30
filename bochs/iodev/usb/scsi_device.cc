@@ -1289,6 +1289,13 @@ Bit32s scsi_device_t::scsi_send_command(Bit32u tag, Bit8u *buf, Bit8u cmd_len, i
         goto fail;
       }
       break;
+    case 0x2b:
+      BX_DEBUG(("Seek (sector " FMT_LL "d)", lba));
+      if (!inserted)
+        goto notready;
+      if (lba > max_lba)
+        goto illegal_lba;
+      break;
     case 0x23:
       // USBMASS-UFI10.pdf  rev 1.0  Section 4.10
       BX_DEBUG(("READ FORMAT CAPACITIES"));
