@@ -166,7 +166,7 @@ static unsigned bx_bitmap_right_xorigin = 0; // pixels from right
 // status bar
 static unsigned bx_statusbar_y = 18;
 static unsigned bx_statusitem_pos[12] = {
-  0, 200, 240, 280, 320, 360, 400, 440, 480, 520, 560, 600
+  0, 200, 243, 286, 329, 372, 415, 458, 501, 544, 587, 630
 };
 static bool bx_statusitem_active[12];
 static long bx_status_leds[3];
