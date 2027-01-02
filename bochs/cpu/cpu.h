@@ -1226,6 +1226,10 @@ public: // for now...
   bool in_event;
 #endif
 
+#if BX_SUPPORT_VMX && BX_SUPPORT_UINTR
+  bool in_uintr_delivery; // user-interrupt delivery in VMX guest, accesses are asynchronous to instruction execution
+#endif
+
 #if BX_SUPPORT_VMX
   bool nmi_unblocking_iret;
 #endif

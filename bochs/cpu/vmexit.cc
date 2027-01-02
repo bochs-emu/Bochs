@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2009-2026 Stanislav Shwartsman
+//   Copyright (c) 2009-2027 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -913,6 +913,10 @@ void BX_CPU_C::vmx_page_modification_logging(Bit64u guest_laddr, Bit64u guest_pa
     Bit32u vmexit_qualification = 0;
     if (BX_CPU_THIS_PTR nmi_unblocking_iret)
       vmexit_qualification |= (1 << 12);
+#if BX_SUPPORT_UINTR
+    if (BX_CPU_THIS_PTR in_uintr_delivery)
+      vmexit_qualification |= (1 << 16); // asynchronous to instruction execution
+#endif
 
 #if BX_SUPPORT_CET
     // the linear address is saved if the VM exit caused a shadow stack to become prematurely busy

@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2001-2026  The Bochs Project
+//  Copyright (C) 2001-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -907,6 +907,11 @@ void BX_CPU_C::exception(unsigned vector, Bit16u error_code)
 #if BX_SUPPORT_AVX && BX_SUPPORT_ALIGNMENT_CHECK
   // any exception ends the instruction, do not suppress #AC during the event delivery
   BX_CPU_THIS_PTR ignore_ac_icount = 0;
+#endif
+
+#if BX_SUPPORT_VMX && BX_SUPPORT_UINTR
+  // user-interrupt delivery is aborted by the fault, delivery of the fault itself is not part of it
+  BX_CPU_THIS_PTR in_uintr_delivery = false;
 #endif
 
 #if BX_X86_DEBUGGER

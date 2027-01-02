@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2009-2026 Stanislav Shwartsman
+//   Copyright (c) 2009-2027 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -3221,6 +3221,9 @@ void BX_CPU_C::VMexit(Bit32u reason, Bit64u qualification)
   }
 
   BX_CPU_THIS_PTR nmi_unblocking_iret = false;
+#if BX_SUPPORT_UINTR
+  BX_CPU_THIS_PTR in_uintr_delivery = false;
+#endif
 
   // VMEXITs are FAULT-like: restore RIP/RSP to value before VMEXIT occurred
   if (! IS_TRAP_LIKE_VMEXIT(reason)) {

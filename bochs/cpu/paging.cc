@@ -2352,6 +2352,10 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
       }
       if (BX_CPU_THIS_PTR nmi_unblocking_iret)
         vmexit_qualification |= (1 << 12);
+#if BX_SUPPORT_UINTR
+      if (BX_CPU_THIS_PTR in_uintr_delivery)
+        vmexit_qualification |= (1 << 16); // asynchronous to instruction execution
+#endif
 #if BX_SUPPORT_CET
       if (rw & 4) // shadow stack access
         vmexit_qualification |= (1 << 13);
@@ -2471,6 +2475,10 @@ bool BX_CPU_C::spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMe
 
     if (BX_CPU_THIS_PTR nmi_unblocking_iret)
       vmexit_qualification |= (1 << 12);
+#if BX_SUPPORT_UINTR
+    if (BX_CPU_THIS_PTR in_uintr_delivery)
+      vmexit_qualification |= (1 << 16); // asynchronous to instruction execution
+#endif
 
     VMwrite64(VMCS_64BIT_GUEST_PHYSICAL_ADDR, guest_paddr);
     VMwrite_natural(VMCS_GUEST_LINEAR_ADDR, guest_laddr);

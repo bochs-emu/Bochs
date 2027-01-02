@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2023-2026 Stanislav Shwartsman
+//   Copyright (c) 2023-2027 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -45,6 +45,11 @@ void BX_CPU_C::deliver_UINTR()
 
   RSP_SPECULATIVE;
 
+#if BX_SUPPORT_VMX
+  // reported in exit qualification if one of the stack pushes below causes VM exit
+  BX_CPU_THIS_PTR in_uintr_delivery = BX_CPU_THIS_PTR in_vmx_guest;
+#endif
+
   Bit64u tmp_RSP = RSP;
   if (BX_CPU_THIS_PTR uintr.stack_adjust & 0x1)
     RSP  = BX_CPU_THIS_PTR uintr.stack_adjust;
@@ -64,6 +69,10 @@ void BX_CPU_C::deliver_UINTR()
   if (ShadowStackEnabled(3))
     shadow_stack_push_64(RIP);
   track_indirect(3);
+#endif
+
+#if BX_SUPPORT_VMX
+  BX_CPU_THIS_PTR in_uintr_delivery = false; // stack accesses completed
 #endif
 
   RSP_COMMIT;
