@@ -5851,9 +5851,8 @@ public: // for now...
 #endif
 #endif
 #if BX_SUPPORT_VMX >= 2
-  BX_SMF bx_phy_address translate_guest_physical(bx_phy_address guest_paddr, bx_address guest_laddr, bool guest_laddr_valid, bool is_page_walk, 
-        bool user_page, bool writeable_page, bool nx_page, unsigned rw, BxMemtype *memtype /* in: PAT memory type, out: effective memory type */,
-        bool supervisor_shadow_stack = false, bool *spp_walk = NULL, unsigned len = 1);
+  BX_SMF bx_phy_address translate_guest_physical(bx_phy_address guest_paddr, bx_address guest_laddr, Bit32u guest_access, unsigned rw,
+        BxMemtype *memtype /* in: PAT memory type, out: effective memory type */, bool *spp_page = NULL, unsigned len = 1);
   BX_SMF void update_ept_access_dirty(bx_phy_address *entry_addr, Bit64u *entry, BxMemtype eptptr_memtype, unsigned leaf, unsigned write);
   BX_SMF bool is_eptptr_valid(Bit64u eptptr);
   BX_SMF bool spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMemtype memtype, unsigned len);

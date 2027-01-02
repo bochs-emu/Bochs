@@ -579,17 +579,27 @@ static const char *bx_nested_paging_level[5] = { "NPTE", "NPDE", "NPDPE", "NPML4
 
 // combined_access legend:
 // -----------------------
-// 00    |
+// 00    | NX
 // 01    | R/W
 // 02    | U/S
 // 03    |
-// ...
+// 04    | Access to guest paging structures  (only in guest_access parameter of translate_guest_physical)
+// 05    | Guest linear address is not valid  (only in guest_access parameter of translate_guest_physical)
+// 06    | Supervisor shadow stack access     (only in guest_access parameter of translate_guest_physical)
+// 07    |
 // 08    | Global
 // 11-09 | Memtype (3 bits)
 
 const Bit32u BX_COMBINED_ACCESS_WRITE = 0x2;
 const Bit32u BX_COMBINED_ACCESS_USER  = 0x4;
 const Bit32u BX_COMBINED_ACCESS_GLOBAL_PAGE = 0x100;
+
+#if BX_SUPPORT_VMX >= 2
+// flags added to combined_access to describe the access to translate_guest_physical
+const Bit32u BX_GUEST_ACCESS_PAGE_WALK               = 0x10; // access to guest paging structure entry and not to the page itself
+const Bit32u BX_GUEST_ACCESS_LADDR_INVALID           = 0x20; // access is not caused by translation of linear address (load of PDPTEs)
+const Bit32u BX_GUEST_ACCESS_SUPERVISOR_SHADOW_STACK = 0x40; // supervisor shadow stack access (WRUSS is user shadow stack access)
+#endif
 
 #define IS_USER_PAGE(combined_access) (((combined_access) & BX_COMBINED_ACCESS_USER))
 #define IS_WRITEABLE_PAGE(combined_access) (((combined_access) & BX_COMBINED_ACCESS_WRITE))
@@ -881,8 +891,7 @@ bx_phy_address BX_CPU_C::translate_linear_long_mode(bx_address laddr, Bit32u &lp
     entry_memtype[leaf] = MEMTYPE(memtype_by_pat(calculate_pcd_pwt((Bit32u) curr_entry)));
 #if BX_SUPPORT_VMX >= 2
     if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE())
-      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, true /* laddr_valid */, true /* page walk */,
-              IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, IS_NX_PAGE(combined_access), BX_READ, &entry_memtype[leaf]);
+      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, BX_GUEST_ACCESS_PAGE_WALK, BX_READ, &entry_memtype[leaf]);
     else
 #endif
 #if BX_SUPPORT_SVM
@@ -1002,7 +1011,7 @@ bool BX_CPP_AttrRegparmN(1) BX_CPU_C::CheckPDPTR(bx_phy_address cr3_val)
   cr3_val &= 0xffffffe0;
 #if BX_SUPPORT_VMX >= 2
   if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE())
-    cr3_val = translate_guest_physical(cr3_val, 0, false /* laddr_valid */, true /* page walk */, 0, 0, 0, BX_READ, &pdpte_memtype);
+    cr3_val = translate_guest_physical(cr3_val, 0, BX_GUEST_ACCESS_PAGE_WALK | BX_GUEST_ACCESS_LADDR_INVALID, BX_READ, &pdpte_memtype);
   else
 #endif
     pdpte_memtype = MEMTYPE(resolve_memtype(memtype_by_mtrr(cr3_val), pdpte_memtype));
@@ -1105,8 +1114,7 @@ bx_phy_address BX_CPU_C::translate_linear_PAE(bx_address laddr, Bit32u &lpf_mask
     entry_memtype[leaf] = MEMTYPE(memtype_by_pat(calculate_pcd_pwt((Bit32u) curr_entry)));
 #if BX_SUPPORT_VMX >= 2
     if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE())
-      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, true /* laddr_valid */, true /* page walk */,
-              IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, IS_NX_PAGE(combined_access), BX_READ, &entry_memtype[leaf]);
+      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, BX_GUEST_ACCESS_PAGE_WALK, BX_READ, &entry_memtype[leaf]);
     else
 #endif
 #if BX_SUPPORT_SVM
@@ -1205,8 +1213,7 @@ bx_phy_address BX_CPU_C::translate_linear_legacy(bx_address laddr, Bit32u &lpf_m
     entry_memtype[leaf] = MEMTYPE(memtype_by_pat(calculate_pcd_pwt(curr_entry)));
 #if BX_SUPPORT_VMX >= 2
     if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE())
-      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, true /* laddr_valid */, true /* page walk */,
-              IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, false /* nx */, BX_READ, &entry_memtype[leaf]);
+      entry_addr[leaf] = translate_guest_physical(entry_addr[leaf], laddr, BX_GUEST_ACCESS_PAGE_WALK, BX_READ, &entry_memtype[leaf]);
     else
 #endif
 #if BX_SUPPORT_SVM
@@ -1403,8 +1410,11 @@ bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address lad
 #if BX_SUPPORT_VMX >= 2
   bool spp_page = false;
   if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE()) {
-    paddress = translate_guest_physical(paddress, laddr, true /* laddr_valid */, false /* page walk */,
-          IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, IS_NX_PAGE(combined_access), rw, &memtype, (isShadowStack && !user), &spp_page, len);
+    Bit32u guest_access = combined_access;
+    if (isShadowStack && !user)
+      guest_access |= BX_GUEST_ACCESS_SUPERVISOR_SHADOW_STACK;
+
+    paddress = translate_guest_physical(paddress, laddr, guest_access, rw, &memtype, &spp_page, len);
   }
   else
 #endif
@@ -2155,11 +2165,17 @@ BX_CPP_INLINE bool ept_ignore_pat(Bit64u leaf_entry) { return leaf_entry & BX_EP
 
 #define PAGING_EPT_RESERVED_BITS (BX_PAGING_PHY_ADDRESS_RESERVED_BITS)
 
+// guest_access: combined_access of the guest page (see combined_access legend) + BX_GUEST_ACCESS_* flags
+//   IS_USER_PAGE, IS_WRITEABLE_PAGE, IS_NX_PAGE - access rights of the page in guest paging structures, used to select
+//     user or supervisor execute permission (MBE) and reported in bits 9, 10 and 11 of EPT violation exit qualification.
+//     Not used (and not provided) for guest page walk, the access rights of the page are not known yet.
 // entries which were allowed to write only because of SPP cannot be cached in DTLB as writeable
-bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx_address guest_laddr, bool guest_laddr_valid, 
-                    bool is_page_walk, bool user_page, bool writeable_page, bool nx_page, unsigned rw, BxMemtype *memtype, bool supervisor_shadow_stack, bool *spp_page, unsigned len)
+bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx_address guest_laddr, Bit32u guest_access, unsigned rw,
+                    BxMemtype *memtype, bool *spp_page, unsigned len)
 {
   VMCS_CACHE *vm = &BX_CPU_THIS_PTR vmcs;
+  bool is_page_walk = (guest_access & BX_GUEST_ACCESS_PAGE_WALK) != 0;
+  bool guest_laddr_valid = (guest_access & BX_GUEST_ACCESS_LADDR_INVALID) == 0;
   bx_phy_address entry_addr[4], ppf = LPFOf(vm->eptptr);
   Bit64u entry[4];
   int leaf;
@@ -2186,7 +2202,7 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
 
   if (rw == BX_EXECUTE) {
     if (vm->vmexec_ctrls2.MBE_CTRL()) {
-      access_mask |= user_page ? BX_EPT_MBE_USER_EXECUTE : BX_EPT_MBE_SUPERVISOR_EXECUTE;
+      access_mask |= IS_USER_PAGE(guest_access) ? BX_EPT_MBE_USER_EXECUTE : BX_EPT_MBE_SUPERVISOR_EXECUTE;
     }
     else {
       access_mask |= BX_EPT_EXECUTE;
@@ -2271,7 +2287,7 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
 
   if (!vmexit_reason) {
 #if BX_SUPPORT_CET
-    if (BX_VMX_EPT_SUPERVISOR_SHADOW_STACK_CTRL_ENABLED && supervisor_shadow_stack) {
+    if (BX_VMX_EPT_SUPERVISOR_SHADOW_STACK_CTRL_ENABLED && (guest_access & BX_GUEST_ACCESS_SUPERVISOR_SHADOW_STACK) != 0) {
       // The EPT.R bit is set in all EPT paging-structure entry controlling the translation
       // The EPT.W bit is set in all EPT paging-structure entry controlling the translation ignoring the leaf entry (allowed for shadow stack write access)
       // The SSS bit (bit 60) is 1 in the EPT paging-structure entry maps the page
@@ -2325,11 +2341,11 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
           vmexit_qualification |= (1<<8);
           if (BX_SUPPORT_VMX_EXTENSION(BX_VMX_MBE_CONTROL)) {
             // support of MBE control implies support of advanced VM-exit information for EPT violations
-            if (user_page)
+            if (IS_USER_PAGE(guest_access))
               vmexit_qualification |= (1<<9);
-            if (writeable_page)
+            if (IS_WRITEABLE_PAGE(guest_access))
               vmexit_qualification |= (1<<10);
-            if (nx_page)
+            if (IS_NX_PAGE(guest_access))
               vmexit_qualification |= (1<<11);
           }
         }
