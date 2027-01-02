@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2001-2026  The Bochs Project
+//  Copyright (C) 2001-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -1172,6 +1172,7 @@ int bx_begin_simulation(int argc, char *argv[])
   // Not a great solution but it works. BBD
   SIM->get_param_bool(BXPN_MOUSE_ENABLED)->set(SIM->get_param_bool(BXPN_MOUSE_ENABLED)->get());
 
+  SIM->set_display_mode(DISP_MODE_SIM);
 
 #if BX_DEBUGGER
   // the simulation alternates between the internal debugger and running

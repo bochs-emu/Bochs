@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2002-2025  The Bochs Project
+//  Copyright (C) 2002-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -99,6 +99,13 @@ public:
 #if BX_SHOW_IPS
   void show_ips(Bit32u ips_count);
 #endif
+#if BX_DEBUGGER
+  virtual bool debugger_activation_allowed();
+#if BX_DEBUGGER_GUI
+  virtual bool start_debug_dialog(void);
+  virtual void set_display_mode(disp_mode_t newmode);
+#endif
+#endif
 };
 
 // this variable uses the bx_wx_gui_c object to access MyPanel
@@ -146,7 +153,7 @@ static unsigned wxToolbarEntries = 0;
 #if defined (wxHAS_RAW_KEY_CODES) && defined(__WXGTK__)
 static Bit32u convertStringToGDKKey (const char *string);
 #endif
-#if BX_DEBUGGER && BX_DEBUGGER_GUI && defined(WIN32)
+#if BX_DEBUGGER && BX_DEBUGGER_GUI && defined(__WXMSW__)
 bool wx_enh_dbg_global_ini = false;
 #endif
 
@@ -975,7 +982,7 @@ bool MyPanel::fillBxKeyEvent(wxKeyEvent& wxev, BxKeyEvent& bxev, bool release)
   return true;
 }
 
-#if defined(WIN32) && BX_DEBUGGER && BX_DEBUGGER_GUI
+#if defined(__WXMSW__) && BX_DEBUGGER && BX_DEBUGGER_GUI
 DWORD WINAPI DebugGuiThread(LPVOID)
 {
   MSG msg;
@@ -1053,7 +1060,7 @@ void bx_wx_gui_c::specific_init(int argc, char **argv, unsigned headerbar_y)
 #if BX_DEBUGGER && BX_DEBUGGER_GUI
   if (bx_dbg.debugger_active) {
     SIM->set_debug_gui(1);
-#ifdef WIN32
+#ifdef __WXMSW__
     // on Windows the debugger gui must run in a separate thread
     DWORD threadID;
     wx_enh_dbg_global_ini = bx_dbg.dbg_gui_globalini;
@@ -1105,6 +1112,7 @@ void bx_wx_gui_c::handle_events(void)
             case BX_TOOLBAR_SNAPSHOT: tb_button = 3; break;
             case BX_TOOLBAR_USER: tb_button = 4; break;
             case BX_TOOLBAR_USB_DEBUG: tb_button = 5; break;
+            case BX_TOOLBAR_DEBUGGER: tb_button = 6; break;
             default:
               wxLogDebug (wxT ("unknown toolbar id %d"), event_queue[i].u.toolbar.button);
           }
@@ -1218,6 +1226,11 @@ void bx_wx_gui_c::handle_events(void)
   } else if (tb_button == 5) {
     // usb_handler() also calls a dialog.
     usb_handler();
+#endif
+#if defined(__WXMSW__) && BX_DEBUGGER_GUI
+  } else if (tb_button == 6) {
+    // debugger_handler() also calls a dialog.
+    debugger_handler();
 #endif
   }
 }
@@ -1563,6 +1576,49 @@ void bx_wx_gui_c::set_mouse_mode_absxy(bool mode)
 {
   wxMouseModeAbsXY = mode;
 }
+
+#if BX_DEBUGGER
+// The debugger can be activated at runtime: the gui debugger if it is
+// selected (debugger: gui=1), the command line debugger is not supported here.
+// If the debugger is active the debugger button breaks into it.
+bool bx_wx_gui_c::debugger_activation_allowed()
+{
+#ifdef __WXMSW__
+  return bx_dbg.debugger_gui;
+#else
+  return 0;
+#endif
+}
+
+#if BX_DEBUGGER_GUI
+// Start the gui debugger at runtime.
+bool bx_wx_gui_c::start_debug_dialog(void)
+{
+#ifdef __WXMSW__
+  // on Windows the debugger gui must run in a separate thread
+  DWORD threadID;
+  wx_enh_dbg_global_ini = bx_dbg.dbg_gui_globalini;
+  CreateThread(NULL, 0, DebugGuiThread, NULL, 0, &threadID);
+#else
+  wxMutexGuiEnter();
+  init_debug_dialog(bx_dbg.dbg_gui_globalini);
+  wxMutexGuiLeave();
+#endif
+  return 1;
+}
+
+void bx_wx_gui_c::set_display_mode(disp_mode_t newmode)
+{
+  // if no mode change, do nothing.
+  if (disp_mode == newmode) return;
+  // remember the display mode for next time
+  disp_mode = newmode;
+  if (theFrame != NULL) {
+    theFrame->GetToolBar()->EnableTool(ID_Toolbar_Debugger, newmode == DISP_MODE_SIM);
+  }
+}
+#endif
+#endif
 
 #if BX_SHOW_IPS
 void bx_wx_gui_c::show_ips(Bit32u ips_count)

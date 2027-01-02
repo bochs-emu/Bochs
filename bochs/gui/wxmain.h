@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2002-2026  The Bochs Project
+//  Copyright (C) 2002-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -87,6 +87,7 @@ enum
   ID_Toolbar_User,
   ID_Toolbar_SaveRestore,
   ID_Toolbar_USB_Debug,
+  ID_Toolbar_Debugger,
   // dialog box: LogMsgAskDialog
   ID_Continue,
   ID_Die,

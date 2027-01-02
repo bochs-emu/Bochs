@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2002-2026  The Bochs Project
+//  Copyright (C) 2002-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -101,6 +101,9 @@
 #if BX_USB_DEBUGGER
 #include "bitmaps/usbdbg.xpm"
 #include "bitmaps/usbdbg_trigger.xpm"
+#endif
+#if defined(__WXMSW__) && BX_DEBUGGER_GUI
+#include "bitmaps/debugger.xpm"
 #endif
 #ifdef __WXGTK__
 #include "icon_bochs.xpm"
@@ -356,6 +359,9 @@ BEGIN_EVENT_TABLE(MyFrame, wxFrame)
 #if BX_USB_DEBUGGER
   EVT_TOOL(ID_Toolbar_USB_Debug, MyFrame::OnToolbarClick)
 #endif
+#if defined(__WXMSW__) && BX_DEBUGGER_GUI
+  EVT_TOOL(ID_Toolbar_Debugger, MyFrame::OnToolbarClick)
+#endif
 END_EVENT_TABLE()
 
 
@@ -455,6 +461,9 @@ MyFrame::MyFrame(const wxString& title, const wxPoint& pos, const wxSize& size, 
   BX_ADD_TOOL(ID_Toolbar_USB_Debug, usbdbg_xpm, wxT("USB Debugger support not enabled"));
 #endif
   bxToolBar->AddSeparator();
+#if defined(__WXMSW__) && BX_DEBUGGER_GUI
+  BX_ADD_TOOL(ID_Toolbar_Debugger, debugger_xpm, wxT("Enter debugger gui"));
+#endif
   BX_ADD_TOOL(ID_Toolbar_User, userbutton_xpm, wxT("Send keyboard shortcut"));
   BX_ADD_TOOL(ID_Toolbar_Copy, copy_xpm, wxT("Copy text mode screen to the clipboard"));
   BX_ADD_TOOL(ID_Toolbar_Paste, paste_xpm, wxT("Paste clipboard text as emulated keystrokes"));
@@ -899,6 +908,9 @@ void MyFrame::UpdateToolBar(bool simPresent)
 #if BX_USB_DEBUGGER
   bxToolBar->EnableTool(ID_Toolbar_USB_Debug, false);
 #endif
+#if defined(__WXMSW__) && BX_DEBUGGER_GUI
+  bxToolBar->EnableTool(ID_Toolbar_Debugger, false);
+#endif
 }
 
 void MyFrame::OnStartSim(wxCommandEvent& event)
@@ -1309,6 +1321,7 @@ void MyFrame::OnToolbarClick(wxCommandEvent& event)
     case ID_Toolbar_Mouse_en: panel->ToggleMouse(true); break;
     case ID_Toolbar_User: which = BX_TOOLBAR_USER; break;
     case ID_Toolbar_USB_Debug: which = BX_TOOLBAR_USB_DEBUG; break;
+    case ID_Toolbar_Debugger: which = BX_TOOLBAR_DEBUGGER; break;
     default:
       wxLogError(wxT("unknown toolbar id %d"), id);
   }
