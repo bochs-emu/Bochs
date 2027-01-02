@@ -3158,17 +3158,6 @@ void BX_CPU_C::VMexit(Bit32u reason, Bit64u qualification)
       BX_PANIC(("PANIC: VMEXIT not in VMX guest mode !"));
   }
 
-#if BX_SUPPORT_UINTR
-  // VM exit occurred during user-interrupt delivery: set bit 16 (asynchronous to instruction execution)
-  // of the exit qualification, EPT misconfiguration has no exit qualification
-  if (BX_CPU_THIS_PTR in_uintr_delivery) {
-    if (reason == VMX_VMEXIT_APIC_ACCESS || reason == VMX_VMEXIT_EPT_VIOLATION || reason == VMX_VMEXIT_PML_LOGFULL)
-      qualification |= (1 << 16);
-  }
-#endif
-
-  BX_INSTR_VMEXIT(BX_CPU_ID, reason, qualification);
-
   //
   // STEP 0: Update VMEXIT reason
   //
@@ -3182,10 +3171,21 @@ void BX_CPU_C::VMexit(Bit32u reason, Bit64u qualification)
 #if BX_SUPPORT_CET
   if (vm->vmexit_ctrls2.SHADOW_STACK_PREMATURELY_BUSY_CTRL()) {
     if (vm->shadow_stack_prematurely_busy)
-      reason |= (1<<25);
+      reason |= (1 << 25);
   }
   vm->shadow_stack_prematurely_busy = false;
 #endif
+
+#if BX_SUPPORT_UINTR
+  // VM exit occurred during user-interrupt delivery: set bit 16 (asynchronous to instruction execution)
+  // of the exit qualification, EPT misconfiguration has no exit qualification
+  if (BX_CPU_THIS_PTR in_uintr_delivery) {
+    if (reason == VMX_VMEXIT_APIC_ACCESS || reason == VMX_VMEXIT_EPT_VIOLATION || reason == VMX_VMEXIT_PML_LOGFULL)
+      qualification |= (1 << 16);
+  }
+#endif
+
+  BX_INSTR_VMEXIT(BX_CPU_ID, reason, qualification);
 
   VMwrite32(VMCS_32BIT_VMEXIT_REASON, reason);
   VMwrite_natural(VMCS_VMEXIT_QUALIFICATION, qualification);
