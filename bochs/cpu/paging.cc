@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//  Copyright (C) 2001-2026  The Bochs Project
+//  Copyright (C) 2001-2027  The Bochs Project
 //
 //  This library is free software; you can redistribute it and/or
 //  modify it under the terms of the GNU Lesser General Public
@@ -1294,7 +1294,8 @@ void BX_CPU_C::update_access_dirty(bx_phy_address *entry_addr, Bit32u *entry, Bx
 }
 
 // Translate a linear address to a physical address
-bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address laddr, unsigned user, unsigned rw)
+// The access of len bytes must not cross the page boundary, the length matters only for sub-page write permissions (SPP)
+bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address laddr, unsigned user, unsigned rw, unsigned len)
 {
 #if BX_SUPPORT_X86_64
   if (! long_mode()) laddr &= 0xffffffff;
@@ -1403,7 +1404,7 @@ bx_phy_address BX_CPU_C::translate_linear(bx_TLB_entry *tlbEntry, bx_address lad
   bool spp_page = false;
   if (BX_CPU_THIS_PTR in_vmx_guest && BX_CPU_THIS_PTR vmcs.vmexec_ctrls2.EPT_ENABLE()) {
     paddress = translate_guest_physical(paddress, laddr, true /* laddr_valid */, false /* page walk */,
-          IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, IS_NX_PAGE(combined_access), rw, &memtype, (isShadowStack && !user), &spp_page);
+          IS_USER_PAGE(combined_access) != 0, IS_WRITEABLE_PAGE(combined_access) != 0, IS_NX_PAGE(combined_access), rw, &memtype, (isShadowStack && !user), &spp_page, len);
   }
   else
 #endif
@@ -2156,7 +2157,7 @@ BX_CPP_INLINE bool ept_ignore_pat(Bit64u leaf_entry) { return leaf_entry & BX_EP
 
 // entries which were allowed to write only because of SPP cannot be cached in DTLB as writeable
 bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx_address guest_laddr, bool guest_laddr_valid, 
-                    bool is_page_walk, bool user_page, bool writeable_page, bool nx_page, unsigned rw, BxMemtype *memtype, bool supervisor_shadow_stack, bool *spp_page)
+                    bool is_page_walk, bool user_page, bool writeable_page, bool nx_page, unsigned rw, BxMemtype *memtype, bool supervisor_shadow_stack, bool *spp_page, unsigned len)
 {
   VMCS_CACHE *vm = &BX_CPU_THIS_PTR vmcs;
   bx_phy_address entry_addr[4], ppf = LPFOf(vm->eptptr);
@@ -2291,7 +2292,7 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
         if (vm->vmexec_ctrls2.SUBPAGE_WR_PROTECT_CTRL() && ept_spp_bit(entry[leaf]) && leaf == BX_LEVEL_PTE) {
           // if cumulative read-access bit is 0, the write access is not eligible for SPP
           if ((access_mask & BX_EPT_WRITE) != 0 && (combined_access & BX_EPT_ENTRY_READ_WRITE) == BX_EPT_ENTRY_READ_ONLY && guest_laddr_valid && ! is_page_walk) {
-            if (spp_walk(guest_paddr, guest_laddr, BX_MEMTYPE_WB)) { // memory type indicated in IA32_VMX_BASIC MSR
+            if (spp_walk(guest_paddr, guest_laddr, BX_MEMTYPE_WB, len)) { // memory type indicated in IA32_VMX_BASIC MSR
               if (spp_page) *spp_page = true;
               vmexit_reason = 0;
             }
@@ -2404,7 +2405,7 @@ void BX_CPU_C::update_ept_access_dirty(bx_phy_address *entry_addr, Bit64u *entry
 
 const Bit32u VMX_SPP_NOT_PRESENT_QUALIFICATION = (1<<11);
 
-bool BX_CPU_C::spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMemtype memtype)
+bool BX_CPU_C::spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMemtype memtype, unsigned len)
 {
   VMCS_CACHE *vm = &BX_CPU_THIS_PTR vmcs;
   bx_phy_address entry_addr[4], ppf = LPFOf(vm->spptp);
@@ -2460,8 +2461,13 @@ bool BX_CPU_C::spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMe
     VMexit(vmexit_reason, vmexit_qualification);
   }
 
-  Bit32u spp_bit = 2 * ((guest_paddr & 0xFFF) >> 7);
-  return (entry[BX_LEVEL_PTE] >> spp_bit) & 1;
+  // write to multiple 128-byte sub-pages is allowed only if SPP vector allows the write to each of them
+  Bit32u page_offset = PAGE_OFFSET(guest_paddr);
+  for (unsigned subpage = page_offset >> 7; subpage <= ((page_offset + len - 1) >> 7); subpage++) {
+    if (! ((entry[BX_LEVEL_PTE] >> (2*subpage)) & 1)) return false;
+  }
+
+  return true;
 }
 
 #endif
