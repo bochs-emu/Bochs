@@ -2305,7 +2305,12 @@ bx_phy_address BX_CPU_C::translate_guest_physical(bx_phy_address guest_paddr, bx
       combined_access &= entry[leaf];
       if ((access_mask & combined_access) != access_mask) {
         vmexit_reason = VMX_VMEXIT_EPT_VIOLATION;
-        if (vm->vmexec_ctrls2.SUBPAGE_WR_PROTECT_CTRL() && ept_spp_bit(entry[leaf]) && leaf == BX_LEVEL_PTE) {
+        // writes performed by event delivery or user-interrupt delivery are not eligible for SPP
+        bool spp_eligible = ! BX_CPU_THIS_PTR in_event;
+#if BX_SUPPORT_UINTR
+        if (BX_CPU_THIS_PTR in_uintr_delivery) spp_eligible = false;
+#endif
+        if (vm->vmexec_ctrls2.SUBPAGE_WR_PROTECT_CTRL() && ept_spp_bit(entry[leaf]) && leaf == BX_LEVEL_PTE && spp_eligible) {
           // if cumulative read-access bit is 0, the write access is not eligible for SPP
           if ((access_mask & BX_EPT_WRITE) != 0 && (combined_access & BX_EPT_ENTRY_READ_WRITE) == BX_EPT_ENTRY_READ_ONLY && guest_laddr_valid && ! is_page_walk) {
             if (spp_walk(guest_paddr, guest_laddr, BX_MEMTYPE_WB, len)) { // memory type indicated in IA32_VMX_BASIC MSR
@@ -2475,10 +2480,6 @@ bool BX_CPU_C::spp_walk(bx_phy_address guest_paddr, bx_address guest_laddr, BxMe
 
     if (BX_CPU_THIS_PTR nmi_unblocking_iret)
       vmexit_qualification |= (1 << 12);
-#if BX_SUPPORT_UINTR
-    if (BX_CPU_THIS_PTR in_uintr_delivery)
-      vmexit_qualification |= (1 << 16); // asynchronous to instruction execution
-#endif
 
     VMwrite64(VMCS_64BIT_GUEST_PHYSICAL_ADDR, guest_paddr);
     VMwrite_natural(VMCS_GUEST_LINEAR_ADDR, guest_laddr);

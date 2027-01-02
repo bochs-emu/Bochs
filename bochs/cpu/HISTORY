@@ -134,6 +134,7 @@ Changes after Bochs 3.1:
 - VMX: VM entry from outside SMM with "entry to SMM" VM-entry control set must VMfail with invalid control field error and not cause VM exit due to invalid guest state
 - VMX: EPT violation exit qualification with mode-based execute control for data accesses did not report user-execute permission in bit 6 and set it in bit 13 (shadow-stack access) instead
 - VMX: posted-interrupt processing must update RVI from the highest PIR bit only (not from VIRR), VIRR is not modified for empty PIR dwords
+- VMX: writes performed by event delivery and user-interrupt delivery are not eligible for SPP and cause EPT violation without SPP table walk (tested against hardware)
 - VMX: SPP write access to multiple 128-byte sub-pages was checked only against the sub-page of the first byte, must be allowed for each sub-page
 - VMX: "load guest IA32_SPEC_CTRL" VM-entry control was reported as supported in secondary VM-exit controls capability MSR instead of VM-entry controls, VM entry with the control set failed
 - VMX: posted-interrupt processing in HLT state must return the logical processor to HLT state unless a virtual interrupt was recognized and can be delivered
@@ -286,7 +287,7 @@ Changes after Bochs 3.1:
 - UINTR: XRSTORS of UINTR state in init configuration and MOV to CR4.UINTR did not re-evaluate pending user interrupt recognition and delivery blocking
 + VMX/UINTR: SENDUIPI outside of VMX non-root operation (e.g. in VMX root with current VMCS using TPR shadow) virtualized the notification IPI instead of sending it
 - VMX/UINTR: VM entry injecting event other than external interrupt with vector UINV must not perform user-interrupt notification processing
-- VMX/UINTR: EPT violation, PML log-full and SPP VM exits occurring during user-interrupt delivery must set bit 16 (asynchronous to instruction execution) of the exit qualification
+- VMX/UINTR: EPT violation and PML log-full VM exits occurring during user-interrupt delivery must set bit 16 (asynchronous to instruction execution) of the exit qualification
 - VMX/UINTR: VM exit occurring during user-interrupt notification processing must save IDT-vectoring information (as during delivery of external interrupt with vector UINV)
 - UINTR: user interrupt delivery must not be blocked by EFLAGS.IF=0
 + VMX/CET: write "prematurely busy shadow stack" tracking better matching SDM
