@@ -868,10 +868,14 @@ void BX_CPU_C::Virtualization_Exception(Bit64u qualification, Bit64u guest_physi
   // A convertible EPT violation causes a virtualization exception if the following all hold:
   //  - CR0.PE is set
   //  - the logical processor is not in the process of delivering an event through the IDT
+  //  - the logical processor is not in the process of user-interrupt delivery
   //  - the 32 bits at offset 4 in the virtualization-exception information area are all 0
   //  - the EPT violation cause a shadow stack to become prematurely busy
 
   if (! BX_CPU_THIS_PTR cr0.get_PE() || BX_CPU_THIS_PTR in_event) return;
+#if BX_SUPPORT_UINTR
+  if (BX_CPU_THIS_PTR in_uintr_delivery) return;
+#endif
 
   VMCS_CACHE *vm = &BX_CPU_THIS_PTR vmcs;
 
@@ -913,10 +917,6 @@ void BX_CPU_C::vmx_page_modification_logging(Bit64u guest_laddr, Bit64u guest_pa
     Bit32u vmexit_qualification = 0;
     if (BX_CPU_THIS_PTR nmi_unblocking_iret)
       vmexit_qualification |= (1 << 12);
-#if BX_SUPPORT_UINTR
-    if (BX_CPU_THIS_PTR in_uintr_delivery)
-      vmexit_qualification |= (1 << 16); // asynchronous to instruction execution
-#endif
 
 #if BX_SUPPORT_CET
     // the linear address is saved if the VM exit caused a shadow stack to become prematurely busy

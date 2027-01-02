@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2012-2026 Stanislav Shwartsman
+//   Copyright (c) 2012-2027 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -249,8 +249,11 @@ void BX_CPU_C::VMX_Virtual_Apic_Write(bx_phy_address paddr, unsigned len, void *
 #endif
   }
 
-  Bit32u qualification = offset |
-      ((BX_CPU_THIS_PTR in_event) ? VMX_APIC_ACCESS_DURING_EVENT_DELIVERY : VMX_APIC_WRITE_INSTRUCTION_EXECUTION);
+  bool in_event_delivery = BX_CPU_THIS_PTR in_event;
+#if BX_SUPPORT_UINTR
+  if (BX_CPU_THIS_PTR in_uintr_delivery) in_event_delivery = true;
+#endif
+  Bit32u qualification = offset | (in_event_delivery ? VMX_APIC_ACCESS_DURING_EVENT_DELIVERY : VMX_APIC_WRITE_INSTRUCTION_EXECUTION);
   VMexit(VMX_VMEXIT_APIC_ACCESS, qualification);
 }
 
