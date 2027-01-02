@@ -2,7 +2,7 @@
 // $Id$
 /////////////////////////////////////////////////////////////////////////
 //
-//   Copyright (c) 2009-2026 Stanislav Shwartsman
+//   Copyright (c) 2009-2027 Stanislav Shwartsman
 //          Written by Stanislav Shwartsman [sshwarts at sourceforge net]
 //
 //  This library is free software; you can redistribute it and/or
@@ -679,6 +679,8 @@ void BX_CPU_C::init_ept_vpid_capabilities(void)
   //    [43] - single-context-retaining-globals INVVPID is supported
   // [48-53] - max HLAT prefix size (not implemented)
 
+  cap->vmx_ept_vpid_cap_supported_bits = 0;
+
   if (BX_SUPPORT_VMX_EXTENSION(BX_VMX_EPT)) {
     cap->vmx_ept_vpid_cap_supported_bits = BX_CONST64(0x06114141); // these bits are always set when EPT supported
     if (is_cpu_extension_supported(BX_ISA_1G_PAGES))
@@ -974,9 +976,17 @@ void BX_CPU_C::init_secondary_vmexit_ctrls(void)
 
   // secondary vmexit controls
   // -----------------------------------------------------------
+  //    [00] Save guest FRED state on VMEXIT
+  //    [01] Load host FRED state on VMEXIT
   //    [02] load host MSR_IA32_SPEC_CTRL control
   //    [03] Prematurely busy shadow stack control
 
+  cap->vmx_vmexit_ctrl2_supported_bits = 0;
+
+#if BX_SUPPORT_FRED
+  if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_FRED))
+    cap->vmx_vmexit_ctrl2_supported_bits |= VMX_VMEXIT_CTRL2_SAVE_GUEST_FRED | VMX_VMEXIT_CTRL2_LOAD_HOST_FRED;
+#endif
   if (BX_SUPPORT_VMX_EXTENSION(BX_VMX_SPEC_CTRL_VIRTUALIZATION))
     cap->vmx_vmexit_ctrl2_supported_bits |= VMX_VMEXIT_CTRL2_LOAD_HOST_IA32_SPEC_CTRL;
 #if BX_SUPPORT_CET
@@ -1076,6 +1086,7 @@ void BX_CPU_C::init_vmentry_ctrls(void)
   //      [17] Load guest CET state
   //      [19] Load guest UINV state
   //      [22] Load guest MSR_IA32_PKRS value
+  //      [23] Load guest FRED state
   //      [24] Load guest MSR_IA32_SPEC_CTRL value
 
   cap->vmx_vmentry_ctrl_supported_bits = VMX_VMENTRY_CTRL1_LOAD_DBG_CTRLS |
@@ -1110,8 +1121,12 @@ void BX_CPU_C::init_vmentry_ctrls(void)
   if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_PKS))
     cap->vmx_vmentry_ctrl_supported_bits |= VMX_VMENTRY_CTRL1_LOAD_GUEST_PKRS;
 #endif
+#if BX_SUPPORT_FRED
+  if (BX_CPUID_SUPPORT_ISA_EXTENSION(BX_ISA_FRED))
+    cap->vmx_vmentry_ctrl_supported_bits |= VMX_VMENTRY_CTRL1_LOAD_GUEST_FRED;
+#endif
   if (BX_SUPPORT_VMX_EXTENSION(BX_VMX_SPEC_CTRL_VIRTUALIZATION))
-    cap->vmx_vmexit_ctrl2_supported_bits |= VMX_VMENTRY_CTRL1_LOAD_GUEST_IA32_SPEC_CTRL;
+    cap->vmx_vmentry_ctrl_supported_bits |= VMX_VMENTRY_CTRL1_LOAD_GUEST_IA32_SPEC_CTRL;
 }
 
 #endif // BX_SUPPORT_VMX
