@@ -1083,8 +1083,8 @@ void BX_CPU_C::init_vmentry_ctrls(void)
   //      [14] Load guest MSR_PAT
   //      [15] Load guest MSR_EFER
   //      [16] Load guest MSR_BNDCFGS (MPX)
-  //      [17] Load guest CET state
   //      [19] Load guest UINV state
+  //      [20] Load guest CET state
   //      [22] Load guest MSR_IA32_PKRS value
   //      [23] Load guest FRED state
   //      [24] Load guest MSR_IA32_SPEC_CTRL value
